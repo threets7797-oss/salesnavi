@@ -1216,6 +1216,7 @@
       <button class="btn white mobile-hide" onclick="openBulkRenameModal()">🔧 一括書換 ⭐</button>
       <button class="btn white mobile-hide" onclick="openCadenceModal()">🔄 フォロー設定 ⭐</button>
       <button class="btn white mobile-hide" onclick="openCompanySettingsModal()">⚙️ 会社設定</button>
+      <button class="btn white" onclick="cleanupDemoData()" style="background:#fecaca;color:#991b1b;border:2px solid #dc2626;font-weight:bold">🧹 サンプル削除</button>
       <button class="btn white mobile-hide" onclick="exportJSON()">💾 バックアップ</button>
     </div>
   </header>
@@ -3502,22 +3503,34 @@ function renderStaleAlerts() {
   }).join('');
 }
 
-// 過去に投入された【デモ】プレフィックス付きのサンプルデータを一掃するヘルパー
-// コンソールから cleanupDemoData() で実行可能
+// デモ・サンプルデータを一掃するヘルパー
+// 以下のパターンを検出してすべて削除：
+//   - 【デモ】プレフィックス
+//   - 「サンプル」「デモ」「テスト」を社名に含む
 function cleanupDemoData() {
-  const demoIds = new Set(data.customers.filter(c => (c.companyName || '').includes('【デモ】')).map(c => c.id));
+  const demoPatterns = /【デモ】|サンプル|デモ製造|デモ商事|テスト商店|テスト小売|テストフーズ|北辰商事株式会社|デモ製造株式会社/;
+  const demoCustomers = data.customers.filter(c => {
+    const name = c.companyName || '';
+    return demoPatterns.test(name);
+  });
+  const demoIds = new Set(demoCustomers.map(c => c.id));
+
   if (demoIds.size === 0) {
-    alert('【デモ】プレフィックスの顧客は見つかりませんでした');
+    alert('削除対象のサンプル・デモ顧客は見つかりませんでした');
     return;
   }
-  if (!confirm(`【デモ】プレフィックスの顧客 ${demoIds.size} 社と紐付く商談を削除します。よろしいですか？`)) return;
+
+  const sampleListStr = demoCustomers.slice(0, 10).map(c => '  - ' + c.companyName).join('\n');
+  const extraMsg = demoCustomers.length > 10 ? `\n  ...他 ${demoCustomers.length - 10} 社` : '';
+  if (!confirm(`以下のサンプル・デモ顧客を削除します：\n\n${sampleListStr}${extraMsg}\n\n合計 ${demoIds.size} 社と紐付く商談・予定もすべて削除されます。よろしいですか？`)) return;
+
   data.customers = data.customers.filter(c => !demoIds.has(c.id));
   data.meetings = data.meetings.filter(m => !demoIds.has(m.customerId));
   saveData();
   refreshUserSelect();
   refreshUserMetaDisplay();
   render();
-  alert(`✅ ${demoIds.size} 社のデモ顧客を削除しました`);
+  alert(`✅ ${demoIds.size} 社のサンプル・デモ顧客と、関連する商談・予定を削除しました`);
 }
 
 function toggleStaleAlert() {
@@ -4407,7 +4420,7 @@ function rowsToCustomers(headers, rows) {
     }
   });
   if (indexMap.companyName === undefined) return [];
-  return rows.map(row => {
+  const customers = rows.map(row => {
     const get = key => indexMap[key] !== undefined ? String(row[indexMap[key]] || '').trim() : '';
     const stage = normalizeStage(get('stage'));
     const billingType = normalizeBillingType(get('billingType'));
@@ -4429,6 +4442,31 @@ function rowsToCustomers(headers, rows) {
       department: get('department'),
     };
   }).filter(c => c.companyName);
+
+  // 重複排除：同一社名(株式会社等プレフィックス除去後)+同一担当者は1件に統合
+  const dedup = new Map();
+  customers.forEach(c => {
+    const shortName = getShortCompanyName(c.companyName);
+    const key = `${shortName}|${c.owner || ''}`;
+    if (!dedup.has(key)) {
+      dedup.set(key, c);
+    } else {
+      // 既存レコードに、新データの非空フィールドをマージ（ステージは「進んでいる方」を優先）
+      const existing = dedup.get(key);
+      const stageOrder = ['商談のみ', 'トライアル開始', '成約', '本登録開始', '契約終了', '失注'];
+      if (stageOrder.indexOf(c.stage) > stageOrder.indexOf(existing.stage)) {
+        existing.stage = c.stage;
+      }
+      ['contactName', 'contactInfo', 'trialStartDate', 'registrationDate', 'billingAmount', 'billingType', 'memo', 'team', 'section', 'department', 'industry'].forEach(f => {
+        if (!existing[f] && c[f]) existing[f] = c[f];
+      });
+      // 完全な会社名（株式会社等を含む）を優先
+      if (c.companyName.length > existing.companyName.length && c.companyName.includes(getShortCompanyName(existing.companyName))) {
+        existing.companyName = c.companyName;
+      }
+    }
+  });
+  return [...dedup.values()];
 }
 
 function rowsToMeetings(headers, rows, customers) {
@@ -4796,6 +4834,10 @@ function customerRevenueStart(c) {
 
 // 指定月における顧客の売上額
 function customerMonthlyRevenue(c, monthInfo) {
+  // 【デモ】等のサンプルデータは売上集計から除外
+  const demoPatterns = /【デモ】|サンプル|デモ製造|デモ商事|テスト商店|テスト小売|テストフーズ|北辰商事株式会社|デモ製造株式会社/;
+  if (demoPatterns.test(c.companyName || '')) return 0;
+
   // 実績値が入力されていればそちらを最優先
   const key = `${monthInfo.year}-${String(monthInfo.month).padStart(2, '0')}`;
   if (c.monthlySales && c.monthlySales[key] !== undefined && c.monthlySales[key] !== null && c.monthlySales[key] !== '') {
