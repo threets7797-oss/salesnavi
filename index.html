@@ -2066,7 +2066,7 @@ function toggleMobileMenu() {
 function onMobileFabClick() {
   // FABクリック → 予定追加モーダル(顧客一覧から自動紐付け)
   if (typeof openAppointmentModal === 'function') {
-    openAppointmentModal({ date: new Date().toISOString().slice(0, 10) });
+    openAppointmentModal({ date: localDateStr(new Date()) });
   }
 }
 
@@ -2148,6 +2148,11 @@ function findPersonInMaster(name) {
 
 // 現在時刻のISO文字列（updatedAt用）
 function nowIso() { return new Date().toISOString(); }
+
+// 日付を「この端末の時刻」で YYYY-MM-DD にする（toISOStringは世界標準時のため日本では1日ずれることがある）
+function localDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 // 役職 関連定数
 const ROLE_LEVELS = ['個人', 'チーム長', '課長', '部長'];
@@ -2970,7 +2975,7 @@ function savePostRegisterCadence(tpl) {
 
 // 既存のカデンス予定(【F】タグ付き・未完了・未来)を削除
 function clearPendingCadenceForCustomer(customerId) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateStr(new Date());
   const ids = dedupeEnabled ? getCustomerIdsForCounting(customerId) : [customerId];
   data.meetings = data.meetings.filter(m => {
     if (!ids.includes(m.customerId)) return true;
@@ -3018,7 +3023,7 @@ function generateCadenceForCustomer(customerId, options) {
     } else if (options && options.anchorDate) {
       anchorDate = options.anchorDate;
     } else {
-      anchorDate = new Date().toISOString().slice(0, 10);
+      anchorDate = localDateStr(new Date());
     }
   }
 
@@ -3032,12 +3037,13 @@ function generateCadenceForCustomer(customerId, options) {
     // 過去の日付ならスキップ
     if (target < today) return;
 
-    const targetStr = target.toISOString().slice(0, 10);
+    const targetStr = localDateStr(target);
     const tag = `【F${idx + 1}】`; // F1, F2, F3
     // 既に同顧客・同step・未来の予定があるか?
     const dup = data.meetings.some(m =>
       ids.includes(m.customerId) &&
-      m.title && m.title.includes(tag) && m.date === targetStr
+      m.title && m.title.includes(tag) && m.date &&
+      Math.abs(new Date(m.date + 'T00:00:00') - target) <= 25 * 3600 * 1000 // 旧版で1日ずれて作られた予定も同じ予定とみなす
     );
     if (dup) return;
 
@@ -3222,7 +3228,7 @@ function renderCadenceBanner() {
   banner.style.display = '';
   document.getElementById('cadenceBadge').textContent = `${total}件`;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateStr(new Date());
   // 今日のフォロー予定または実施期限超過があればパルスアニメーション
   const hasTodayOrOverdue = overdue.length > 0 || upcoming.some(item => item.meeting.date === today);
   if (hasTodayOrOverdue) {
@@ -3278,7 +3284,7 @@ function getUpcomingBillingEvents(withinDays) {
   for (let i = 0; i <= withinDays; i++) {
     const d = new Date(today);
     d.setDate(d.getDate() + i);
-    const dateStr = d.toISOString().slice(0, 10);
+    const dateStr = localDateStr(d);
     const events = getBillingEventsForDate(dateStr);
     events.forEach(ev => {
       const c = data.customers.find(x => x.id === ev.customerId);
@@ -4029,10 +4035,10 @@ function changeStage(id, newStage) {
   c.stage = newStage;
   // ステージに応じて日付を自動設定
   if (newStage === 'トライアル開始' && !c.trialStartDate) {
-    c.trialStartDate = new Date().toISOString().slice(0, 10);
+    c.trialStartDate = localDateStr(new Date());
   }
   if (newStage === '本登録開始' && !c.registrationDate) {
-    c.registrationDate = new Date().toISOString().slice(0, 10);
+    c.registrationDate = localDateStr(new Date());
   }
   c.updatedAt = nowIso();
   // 本登録開始に遷移した場合、既存の未来カデンスを削除して定着フォローアップを再生成
@@ -4051,7 +4057,7 @@ function openMeetingModal(customerId) {
   const c = data.customers.find(x => x.id === customerId);
   if (!c) return;
   document.getElementById('meetingCompany').value = c.companyName;
-  document.getElementById('meetingDate').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('meetingDate').value = localDateStr(new Date());
   document.getElementById('meetingTime').value = '';
   document.getElementById('meetingNote').value = '';
   renderPastMeetings(customerId);
@@ -4186,7 +4192,7 @@ function exportCSV() {
   ].join('\n');
 
   download(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }),
-    `sales_${new Date().toISOString().slice(0, 10)}.csv`);
+    `sales_${localDateStr(new Date())}.csv`);
 }
 
 function csvEscape(v) {
@@ -4197,7 +4203,7 @@ function csvEscape(v) {
 
 function exportJSON() {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  download(blob, `sales_backup_${new Date().toISOString().slice(0, 10)}.json`);
+  download(blob, `sales_backup_${localDateStr(new Date())}.json`);
 }
 
 // ========== インポート ==========
@@ -4848,28 +4854,45 @@ function customerMonthlyRevenue(c, monthInfo) {
   const amt = Number(c.billingAmount) || 0;
   const start = customerRevenueStart(c);
   if (!start) return 0;
-  // 月末時点で売上開始日を過ぎているか?
-  if (start > monthInfo.end) return 0;
-  // 契約終了の場合は終了日以降は0
+  // 契約終了の顧客は、終了した月以降を自動計算しない
   if (c.stage === '契約終了') {
-    // 契約終了日として、最後の【S】メモが付いた商談の日付を使うか、registrationDateの1年後にする
-    // 簡略化: 契約終了は当月以降の売上は計上しない (要件次第で調整)
+    const endKey = contractEndMonthKey(c);
+    if (endKey && key >= endKey) return 0;
   }
+  const cur = monthInfo.year * 12 + (monthInfo.month - 1);
+  const startIdx = start.getFullYear() * 12 + start.getMonth();
 
   if (c.billingType === 'monthly') {
-    return amt; // 月ごとに計上
-  } else if (c.billingType === 'yearly') {
-    // 年払いはregistrationDateの月のみ計上(初年度)、または毎年その月
-    const startMonth = start.getMonth();
-    const startYear = start.getFullYear();
-    if (monthInfo.month - 1 === startMonth) {
-      // 前回の年払い計上から1年経過しているか?
-      const yearsDiff = monthInfo.year - startYear;
-      if (yearsDiff >= 0) return amt;
-    }
-    return 0;
+    return cur >= startIdx ? amt : 0; // 月ごとに計上
+  }
+  if (c.billingType === 'yearly') {
+    // 年払いは「請求タイミング」の月に年1回だけ計上（前月請求なら本登録月の前月）
+    const prevMonth = c.yearlyBillingTiming === 'prev_month_1st' || c.yearlyBillingTiming === 'prev_month_last';
+    const firstIdx = startIdx - (prevMonth ? 1 : 0);
+    if (cur < firstIdx || (cur - firstIdx) % 12 !== 0) return 0;
+    // 前後2ヶ月以内に実績が入力済みなら同じ年の入金とみなし、二重に計上しない
+    if (hasActualSalesNear(c, cur, 2)) return 0;
+    return amt;
   }
   return 0;
+}
+
+// 指定月の前後 range ヶ月以内に、0円でない実績が入力されているか
+function hasActualSalesNear(c, monthIdx, range) {
+  return Object.entries(c.monthlySales || {}).some(([k, v]) => {
+    if (!(Number(v) > 0)) return false;
+    const [y, m] = k.split('-').map(Number);
+    return Math.abs(y * 12 + (m - 1) - monthIdx) <= range;
+  });
+}
+
+// 契約終了した月 'YYYY-MM'：最後の実績より後で最初に「0」が入力された月。なければ最終更新の月
+function contractEndMonthKey(c) {
+  const filled = Object.entries(c.monthlySales || {}).filter(([, v]) => v !== '' && v !== null && v !== undefined);
+  const lastActual = filled.filter(([, v]) => Number(v) > 0).map(([k]) => k).sort().pop() || '';
+  const firstZero = filled.filter(([k, v]) => Number(v) === 0 && k > lastActual).map(([k]) => k).sort()[0];
+  if (firstZero) return firstZero;
+  return c.updatedAt ? localDateStr(new Date(c.updatedAt)).slice(0, 7) : '';
 }
 
 function switchSalesMode(mode) {
@@ -4907,7 +4930,7 @@ function renderSalesMonthly(fy, customers) {
   const cumulative = monthRevenues.map(m => { cum += m.revenue; return { ...m, cumulative: cum }; });
   const total = cum;
   const periodInfo = getFiscalPeriod(fy);
-  const periodStr = `${periodInfo.start.toISOString().slice(0,10)} 〜 ${periodInfo.end.toISOString().slice(0,10)}`;
+  const periodStr = `${localDateStr(periodInfo.start)} 〜 ${localDateStr(periodInfo.end)}`;
 
   // 単月最大値（バー高さ計算）
   const maxRev = Math.max(...monthRevenues.map(m => m.revenue), 1);
@@ -4927,7 +4950,7 @@ function renderSalesMonthly(fy, customers) {
     <div class="sales-cards">
       <div class="scard cumulative"><div class="lbl">期初〜本日 累計(YTD)</div><div class="val">¥${ytd.toLocaleString()}</div></div>
       <div class="scard monthly"><div class="lbl">月平均</div><div class="val">¥${monthlyAvg.toLocaleString()}</div></div>
-      <div class="scard"><div class="lbl">対象顧客</div><div class="val">${customers.filter(isRevenueCustomer).length}社</div></div>
+      <div class="scard"><div class="lbl">契約中の顧客</div><div class="val">${customers.filter(c => isRevenueCustomer(c) && c.stage !== '契約終了').length}社</div></div>
       <div class="scard yearly"><div class="lbl">通期予測</div><div class="val">¥${total.toLocaleString()}</div></div>
     </div>
     <h3 style="margin:20px 0 8px;font-size:1rem;color:#2c3e50">月別売上</h3>
@@ -5817,8 +5840,8 @@ function openICSModal() {
   const today = new Date();
   const from = new Date(today.getTime() - 30 * 86400000);
   const to = new Date(today.getTime() + 7 * 86400000);
-  document.getElementById('icsFrom').value = from.toISOString().slice(0, 10);
-  document.getElementById('icsTo').value = to.toISOString().slice(0, 10);
+  document.getElementById('icsFrom').value = localDateStr(from);
+  document.getElementById('icsTo').value = localDateStr(to);
   // 保存済みURL復元
   const savedUrl = localStorage.getItem(ICS_URL_KEY) || '';
   document.getElementById('icsUrl').value = savedUrl;
