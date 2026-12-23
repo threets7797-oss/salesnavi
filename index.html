@@ -1222,6 +1222,27 @@
   .cadence-banner.phase-post .lbl, .cadence-banner.phase-post .toggle-arrow { color: #065f46; }
   .cadence-banner.phase-pre .badge { background: #2563eb; }
   .cadence-banner.phase-post .badge { background: #059669; }
+  /* フォロー実施記録（予定とは別の一覧） */
+  .follow-log-panel { background: linear-gradient(135deg,#f3e8ff 0%,#e9d5ff 100%); border-color: #a855f7; }
+  .follow-log-panel .lbl, .follow-log-panel .toggle-arrow { color: #6b21a8; }
+  .follow-log-panel .badge { background: #7e22ce; }
+  .follow-log-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .follow-log-tools select { padding: 6px 10px; border: 1px solid #d8b4fe; border-radius: 6px; font-size: 0.85rem; background: white; }
+  .follow-log-item { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #edf2f7; }
+  .follow-log-item:last-child { border-bottom: none; }
+  .follow-log-item .head { font-weight: 600; color: #2c3e50; font-size: 0.92rem; }
+  .follow-log-item .date { color: #6b21a8; margin-right: 6px; }
+  .follow-log-item .sub { color: #64748b; font-size: 0.78rem; margin-top: 2px; }
+  .follow-log-item .body { color: #334155; font-size: 0.85rem; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .follow-log-item .acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+  .follow-chip { display: inline-block; padding: 2px 6px; border-radius: 8px; font-size: 0.7rem; font-weight: 700; }
+  .follow-chip.phase-pre { background: #dbeafe; color: #1e40af; }
+  .follow-chip.phase-post { background: #d1fae5; color: #065f46; }
+  .cal-event.follow-log { background: #7e22ce; color: white; }
+  .history-title { font-weight: 700; font-size: 0.85rem; padding: 8px 10px; border-radius: 4px; margin-top: 8px; background: #f1f5f9; color: #334155; }
+  .history-title:first-child { margin-top: 0; }
+  .history-title.plan { background: #fef3c7; color: #92400e; }
+  .history-title.log { background: #f3e8ff; color: #6b21a8; }
   .stale-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 8px; max-height: none; overflow: visible; background: transparent; padding: 0; }
   .stale-group { background: white; border-radius: 6px; padding: 4px; min-width: 0; }
   .stale-group-list { max-height: 280px; overflow-y: auto; }
@@ -1334,6 +1355,28 @@
       </div>
     </div>
     <div class="stale-alert-body" id="cadenceBannerBody-post"></div>
+  </div>
+
+  <!-- フォロー実施記録（実際に行ったフォロー） -->
+  <div class="stale-alert follow-log-panel" id="followLogPanel" style="display:none">
+    <div class="stale-alert-header" onclick="toggleFollowLogPanel()">
+      <div class="lbl">✅ <span>フォロー実施記録</span> <span class="badge" id="followLogBadge">今月0件</span></div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="btn small" onclick="event.stopPropagation();openFollowLogModal({})" style="font-size:0.78rem">＋ 実施を記録</button>
+        <span class="toggle-arrow">▼</span>
+      </div>
+    </div>
+    <div class="stale-alert-body" style="max-height:none;overflow:visible;background:transparent;padding:0;margin-top:0">
+      <div class="follow-log-tools">
+        <select id="followLogPhaseFilter" aria-label="お客様の区分" onchange="renderFollowLogs()">
+          <option value="">未契約・契約後すべて</option>
+          <option value="pre">🌱 未契約のお客様</option>
+          <option value="post">🤝 契約後のお客様</option>
+        </select>
+        <select id="followLogMonthFilter" aria-label="実施した月" onchange="renderFollowLogs()"><option value="">すべての期間</option></select>
+      </div>
+      <div class="stale-alert-body" id="followLogBody" style="margin-top:8px"></div>
+    </div>
   </div>
 
   <!-- 放置案件アラート -->
@@ -1909,6 +1952,44 @@
   </div>
 </div>
 
+<!-- フォロー実施記録モーダル -->
+<div class="modal-overlay" id="followLogModal">
+  <div class="modal" style="max-width: 560px">
+    <h2 id="followLogModalTitle">✅ フォローの実施を記録</h2>
+    <div class="form-group">
+      <label>お客様 *</label>
+      <select id="followLogCustomer" onchange="refreshFollowLogPlans()"></select>
+    </div>
+    <div class="form-group">
+      <label>対応するフォロー予定</label>
+      <select id="followLogPlan"></select>
+      <small style="color:#7f8c8d;font-size:0.78rem">選んだ予定は「実施済み」になり、フォロー予定の一覧から外れます</small>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>実際に行った日 *</label>
+        <input type="date" id="followLogDate">
+      </div>
+      <div class="form-group">
+        <label>方法</label>
+        <select id="followLogMethod"></select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>行った人</label>
+      <input type="text" id="followLogPerson" list="ownerList">
+    </div>
+    <div class="form-group">
+      <label>内容・お客様の反応</label>
+      <textarea id="followLogNote" rows="4" placeholder="話した内容、反応、次にすることなど"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn secondary" onclick="closeModal('followLogModal')">キャンセル</button>
+      <button class="btn" onclick="saveFollowLog()">保存</button>
+    </div>
+  </div>
+</div>
+
 <!-- フォローカデンス設定モーダル -->
 <div class="modal-overlay" id="cadenceModal">
   <div class="modal" style="max-width: 750px">
@@ -2215,10 +2296,12 @@ function loadData() {
       if (!parsed.roles || typeof parsed.roles !== 'object') parsed.roles = {};
       // 利用者マスター（顧客と独立して登録可能）
       if (!Array.isArray(parsed.people)) parsed.people = [];
+      // フォロー実施記録（予定 meetings とは別に保存）
+      if (!Array.isArray(parsed.followLogs)) parsed.followLogs = [];
       return parsed;
     }
   } catch (e) { console.warn('Load error', e); }
-  return { customers: [], meetings: [], roles: {}, people: [] };
+  return { customers: [], meetings: [], roles: {}, people: [], followLogs: [] };
 }
 
 // 全利用者名を取得（顧客担当者 + 利用者マスターの和集合）
@@ -2889,6 +2972,14 @@ function executeBulkRename() {
     });
   }
 
+  // フォロー実施記録の「行った人」と予定名も書き換え
+  data.followLogs.forEach(l => {
+    if (renames.owner && renames.owner[l.person] !== undefined) l.person = renames.owner[l.person];
+    Object.entries(renames.companyName || {}).forEach(([oldName, newName]) => {
+      if (l.planTitle) l.planTitle = l.planTitle.split(oldName).join(newName);
+    });
+  });
+
   // currentUserも書換対象なら更新
   if (renames.owner && renames.owner[currentUser]) {
     currentUser = renames.owner[currentUser];
@@ -2984,6 +3075,7 @@ function mergeAllDuplicates() {
           mergedMeetings++;
         }
       });
+      data.followLogs.forEach(l => { if (l.customerId === d.id) l.customerId = primary.id; });
       removedCount++;
     });
     // 代表レコードに足りない情報があれば、重複から補完
@@ -3236,14 +3328,226 @@ function getOverdueCadenceEvents() {
     .sort((a, b) => a.meeting.date.localeCompare(b.meeting.date));
 }
 
-function markCadenceCompleted(meetingId, completed) {
-  const m = data.meetings.find(x => x.id === meetingId);
+// ========== フォロー実施記録（実際に行ったフォロー） ==========
+// 予定は data.meetings（source: 'cadence'）、実施記録は data.followLogs に分けて保存する。
+// 予定の日付や内容は、実施を記録しても書き換えない。
+const FOLLOW_METHODS = ['電話', 'メール', '訪問', 'オンライン面談', 'その他'];
+const FOLLOW_LOG_COLLAPSED_KEY = 'salesNaviFollowLogCollapsed_v1';
+let editingFollowLogId = null;
+
+function setPlanCompleted(planId, completed) {
+  const m = data.meetings.find(x => x.id === planId);
   if (!m) return;
-  m.cadenceCompleted = !!completed;
+  m.cadenceCompleted = completed;
   m.updatedAt = nowIso();
+}
+function hasFollowLogForPlan(planId) {
+  return data.followLogs.some(l => l.planId === planId);
+}
+// 実施記録の機能ができる前に「✓」だけ付けた予定（実施日が残っていない）
+function isCompletedWithoutLog(m) {
+  return m.source === 'cadence' && !!m.cadenceCompleted && !hasFollowLogForPlan(m.id);
+}
+function daysBetween(from, to) {
+  return Math.round((new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / 86400000);
+}
+function describePlanTiming(log) {
+  if (!log.planDate) return '予定外のフォロー';
+  const diff = daysBetween(log.planDate, log.date);
+  return `予定日 ${log.planDate}（${diff === 0 ? '予定どおり' : diff > 0 ? `${diff}日遅れ` : `${-diff}日前倒し`}）`;
+}
+
+// 一覧・履歴・CSVで共通に使う行。実施日のない旧データも混ぜて返す
+function listFollowRecords(filterCustomer) {
+  const byId = new Map(data.customers.map(c => [c.id, c]));
+  const rows = data.followLogs.map(l => ({ log: l, customer: byId.get(l.customerId), date: l.date, sortDate: l.date, phase: l.phase }));
+  data.meetings.filter(isCompletedWithoutLog).forEach(m =>
+    rows.push({ plan: m, customer: byId.get(m.customerId), date: '', sortDate: m.date || '', phase: getMeetingFollowPhase(m) }));
+  return rows.filter(r => r.customer && filterCustomer(r.customer))
+    .sort((a, b) => b.sortDate.localeCompare(a.sortDate));
+}
+
+function renderFollowRecord(r, showCompany) {
+  const company = showCompany ? `${escapeHtml(r.customer.companyName)} ` : '';
+  const chip = `<span class="follow-chip phase-${r.phase}">${r.phase === 'post' ? '契約後' : '未契約'}</span>`;
+  if (r.plan) {
+    return `<div class="follow-log-item">
+      <div>
+        <div class="head"><span class="date">実施日の記録なし</span>${company}${chip}</div>
+        <div class="sub">予定日 ${r.plan.date || '-'} ／ ${escapeHtml(r.plan.title || '')}</div>
+      </div>
+      <div class="acts">
+        <button class="btn small secondary" onclick="openFollowLogModal({ planId: '${r.plan.id}' })">実施日を入力</button>
+        <button class="btn small secondary" onclick="reopenPlan('${r.plan.id}')">未実施に戻す</button>
+      </div>
+    </div>`;
+  }
+  const l = r.log;
+  const sub = [l.method, l.person && `👤 ${l.person}`, describePlanTiming(l), l.planTitle].filter(Boolean).map(escapeHtml).join(' ／ ');
+  return `<div class="follow-log-item">
+    <div>
+      <div class="head"><span class="date">${l.date}</span>${company}${chip}</div>
+      <div class="sub">${sub}</div>
+      ${l.note ? `<div class="body">${escapeHtml(l.note)}</div>` : ''}
+    </div>
+    <div class="acts">
+      <button class="btn small secondary" onclick="openFollowLogModal({ logId: '${l.id}' })">編集</button>
+      <button class="btn small danger" onclick="deleteFollowLog('${l.id}')">削除</button>
+    </div>
+  </div>`;
+}
+
+function renderFollowLogs() {
+  const panel = document.getElementById('followLogPanel');
+  if (!isProEnabled()) { panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  panel.classList.toggle('collapsed', localStorage.getItem(FOLLOW_LOG_COLLAPSED_KEY) === '1');
+
+  const all = listFollowRecords(matchesViewLevel);
+  const thisMonth = localDateStr(new Date()).slice(0, 7);
+  document.getElementById('followLogBadge').textContent = `今月${all.filter(r => r.date.startsWith(thisMonth)).length}件`;
+
+  const monthSel = document.getElementById('followLogMonthFilter');
+  const current = monthSel.value;
+  const months = [...new Set(all.map(r => r.date.slice(0, 7)).filter(Boolean))].sort().reverse();
+  monthSel.innerHTML = '<option value="">すべての期間</option>' +
+    months.map(m => `<option value="${m}">${m.slice(0, 4)}年${Number(m.slice(5))}月</option>`).join('');
+  monthSel.value = months.includes(current) ? current : '';
+
+  const phase = document.getElementById('followLogPhaseFilter').value;
+  const rows = all.filter(r => (!phase || r.phase === phase) && (!monthSel.value || r.date.startsWith(monthSel.value)));
+  document.getElementById('followLogBody').innerHTML = rows.length > 0
+    ? rows.map(r => renderFollowRecord(r, true)).join('')
+    : `<div style="padding:16px;text-align:center;color:#64748b;font-size:0.88rem">${all.length > 0 ? 'この条件の実施記録はありません' : 'まだ実施記録はありません。フォロー予定の「✓ 実施」を押すと、ここに記録が残ります。'}</div>`;
+}
+
+function toggleFollowLogPanel() {
+  const collapsed = document.getElementById('followLogPanel').classList.toggle('collapsed');
+  localStorage.setItem(FOLLOW_LOG_COLLAPSED_KEY, collapsed ? '1' : '0');
+}
+
+// opts: { planId } 予定から記録 / { logId } 記録を編集 / { customerId } 顧客から記録 / {} 顧客を選んで記録
+function openFollowLogModal(opts) {
+  if (!requirePro('フォロー実施記録')) return;
+  const log = opts.logId ? data.followLogs.find(l => l.id === opts.logId) : null;
+  const plan = opts.planId ? data.meetings.find(m => m.id === opts.planId) : null;
+  if ((opts.logId && !log) || (opts.planId && !plan)) return;
+  editingFollowLogId = log ? log.id : null;
+  const customerId = log ? log.customerId : plan ? plan.customerId : opts.customerId || '';
+
+  document.getElementById('followLogModalTitle').textContent = log ? '✅ 実施記録を編集' : '✅ フォローの実施を記録';
+  const list = customerId
+    ? data.customers.filter(c => c.id === customerId)
+    : dedupeCustomers(data.customers.filter(matchesViewLevel)).sort((a, b) => a.companyName.localeCompare(b.companyName, 'ja'));
+  const custSel = document.getElementById('followLogCustomer');
+  custSel.innerHTML = (customerId ? '' : '<option value="">選択してください</option>') +
+    list.map(c => `<option value="${c.id}">${escapeHtml(c.companyName)}${!customerId && c.owner ? `（${escapeHtml(c.owner)}）` : ''}</option>`).join('');
+  custSel.value = customerId;
+  custSel.disabled = !!customerId;
+
+  const method = log ? log.method : '';
+  document.getElementById('followLogMethod').innerHTML = '<option value="">未選択</option>' +
+    FOLLOW_METHODS.map(m => `<option value="${m}">${m}</option>`).join('');
+  document.getElementById('followLogMethod').value = method;
+  const today = localDateStr(new Date());
+  const dateEl = document.getElementById('followLogDate');
+  dateEl.max = today;
+  // 「✓」だけの旧データは実施日が分からないので、今日を入れずに空欄にする
+  dateEl.value = log ? log.date : plan && plan.cadenceCompleted ? '' : today;
+  document.getElementById('followLogNote').value = log ? log.note : '';
+  document.getElementById('ownerList').innerHTML = getAllOwnerNames().map(o => `<option value="${escapeHtml(o)}">`).join('');
+  document.getElementById('followLogPerson').value = log ? log.person : currentUser;
+  refreshFollowLogPlans(log ? log.planId || '' : plan ? plan.id : undefined);
+  document.getElementById('followLogModal').classList.add('active');
+}
+
+// 選択中の顧客の未実施の予定を選択肢にする。selectedを省略すると、期限超過〜7日以内の一番古い予定を選ぶ
+function refreshFollowLogPlans(selected) {
+  const customerId = document.getElementById('followLogCustomer').value;
+  const ids = customerId ? getCustomerIdsForCounting(customerId) : [];
+  const plans = data.meetings
+    .filter(m => m.source === 'cadence' && m.date && ids.includes(m.customerId) && (!m.cadenceCompleted || m.id === selected))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (selected === undefined) {
+    const soon = new Date(); soon.setDate(soon.getDate() + 7);
+    const near = plans.find(m => m.date <= localDateStr(soon));
+    selected = near ? near.id : '';
+  }
+  const options = plans.map(m => [m.id, `${m.date} ${m.title || ''}`]);
+  if (selected && !plans.some(m => m.id === selected)) {
+    const log = data.followLogs.find(l => l.id === editingFollowLogId);
+    options.unshift([selected, `${log ? `${log.planDate} ${log.planTitle}` : ''}（削除済みの予定）`]);
+  }
+  const sel = document.getElementById('followLogPlan');
+  sel.innerHTML = '<option value="">予定外のフォロー（予定はそのまま残す）</option>' +
+    options.map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join('');
+  sel.value = selected;
+}
+
+function saveFollowLog() {
+  const customer = data.customers.find(c => c.id === document.getElementById('followLogCustomer').value);
+  const date = document.getElementById('followLogDate').value;
+  if (!customer) { alert('お客様を選択してください'); return; }
+  if (!date) { alert('実際に行った日を入力してください'); return; }
+  if (date > localDateStr(new Date())) { alert('先の日付は実施記録にできません。実際に行った日を入力してください'); return; }
+
+  const old = data.followLogs.find(l => l.id === editingFollowLogId) || null;
+  const planId = document.getElementById('followLogPlan').value;
+  const plan = data.meetings.find(m => m.id === planId);
+  const samePlan = old && (old.planId || '') === planId;
+  const log = {
+    id: old ? old.id : uid(),
+    customerId: plan ? plan.customerId : customer.id,
+    date,
+    method: document.getElementById('followLogMethod').value,
+    person: document.getElementById('followLogPerson').value.trim(),
+    note: document.getElementById('followLogNote').value.trim(),
+    phase: old && samePlan ? old.phase : plan ? getMeetingFollowPhase(plan) : getFollowPhase(customer.stage),
+    planId,
+    // 予定があとで変更・削除されても分かるように、記録した時点の予定を控える
+    planDate: samePlan ? old.planDate : plan ? plan.date : '',
+    planTitle: samePlan ? old.planTitle : plan ? plan.title || '' : '',
+    createdAt: old ? old.createdAt : nowIso(),
+    updatedAt: nowIso(),
+  };
+  if (old) data.followLogs[data.followLogs.indexOf(old)] = log;
+  else data.followLogs.push(log);
+  if (old && old.planId && !samePlan && !hasFollowLogForPlan(old.planId)) setPlanCompleted(old.planId, false);
+  if (planId) setPlanCompleted(planId, true);
+  finishFollowChange();
+  closeModal('followLogModal');
+}
+
+function deleteFollowLog(id) {
+  const log = data.followLogs.find(l => l.id === id);
+  if (!log) return;
+  const planExists = data.meetings.some(m => m.id === log.planId);
+  if (!confirm(`${log.date} の実施記録を削除しますか？${planExists ? '\n対応するフォロー予定は「未実施」に戻ります。' : ''}`)) return;
+  data.followLogs = data.followLogs.filter(l => l.id !== id);
+  if (planExists && !hasFollowLogForPlan(log.planId)) setPlanCompleted(log.planId, false);
+  finishFollowChange();
+}
+
+function reopenPlan(planId) {
+  if (!confirm('このフォロー予定を「未実施」に戻しますか？')) return;
+  setPlanCompleted(planId, false);
+  finishFollowChange();
+}
+
+function finishFollowChange() {
   saveData();
-  renderCadenceBanner();
   render();
+  if (displayMode !== 'table') renderCalendar();
+  if (document.getElementById('meetingModal').classList.contains('active')) renderPastMeetings(currentMeetingCustomerId);
+}
+
+// 最後に実際の接点があった日を調べるための一覧。未実施のフォロー予定は接点に数えない
+function listActualContacts(customerIds) {
+  const today = localDateStr(new Date());
+  return [
+    ...data.meetings.filter(m => m.source !== 'cadence' || isCompletedWithoutLog(m)),
+    ...data.followLogs,
+  ].filter(x => customerIds.includes(x.customerId) && x.date && x.date <= today);
 }
 
 // インポート後、まだカデンスが生成されていない顧客に対して一括生成（自動、確認なし）
@@ -3436,7 +3740,7 @@ function renderCadenceItem(item, isOverdue) {
     </div>
     <div style="color:${dateColor};font-weight:600;font-size:0.85rem;white-space:nowrap">${m.date}</div>
     <div style="display:flex;gap:4px">
-      <button class="btn small approve" onclick="markCadenceCompleted('${m.id}', true)" title="実施済みに">✓</button>
+      <button class="btn small approve" onclick="openFollowLogModal({ planId: '${m.id}' })" title="実施した日と内容を記録">✓ 実施</button>
       <button class="btn small secondary" onclick="editAppointment('${m.id}')" title="編集">✎</button>
     </div>
   </div>`;
@@ -3593,12 +3897,8 @@ function getStaleCustomers(thresholdDays) {
     const ids = dedupeEnabled ? getCustomerIdsForCounting(c.id) : [c.id];
     const customerMeetings = data.meetings.filter(m => ids.includes(m.customerId) && m.date);
     // 商談数 0 の場合：1ヶ月以上アクションがないかは判定できないのでスキップ
-    if (customerMeetings.length === 0) return;
-    // 最新の商談日（過去のみ。未来の予定は除く）
-    const pastMeetings = customerMeetings.filter(m => {
-      const d = new Date(m.date + 'T00:00:00');
-      return d <= today;
-    });
+    // 最後に実際の接点があった日（商談・サポート・フォロー実施記録。未実施の予定は除く）
+    const pastMeetings = listActualContacts(ids);
     if (pastMeetings.length === 0) return; // 過去の実績ゼロならスキップ
     const lastMeeting = pastMeetings.reduce((a, b) =>
       (new Date(a.date) > new Date(b.date) ? a : b)
@@ -3609,7 +3909,7 @@ function getStaleCustomers(thresholdDays) {
     // 未来の予定がある場合は除外（=既に次のアポが入っているので放置ではない）
     // ただしカデンス自動生成の予定は「実施予定」ではないので除外に含めない
     const hasFutureMeeting = customerMeetings.some(m => {
-      if (m.source === 'cadence' && !m.cadenceCompleted) return false; // カデンス未完了は「予定あり」扱いにしない
+      if (m.source === 'cadence' && !isCompletedWithoutLog(m)) return false; // フォロー予定は「予定あり」扱いにしない
       const d = new Date(m.date + 'T00:00:00');
       return d > today;
     });
@@ -3619,7 +3919,7 @@ function getStaleCustomers(thresholdDays) {
       lastMeeting: lastMeeting,
       lastDate: lastMeeting.date,
       daysSinceLast: daysSinceLast,
-      meetingCount: customerMeetings.length,
+      meetingCount: pastMeetings.length,
     });
   });
   // 経過日数が多い順
@@ -3670,7 +3970,7 @@ function renderStaleAlerts() {
       <div>
         <div class="company">🏢 ${escapeHtml(c.companyName)}</div>
         <div class="meta">${meta.join(' / ')}</div>
-        <div class="meta">最終商談: ${item.lastDate} (${item.meetingCount}件目)</div>
+        <div class="meta">最後の接点: ${item.lastDate} (${item.meetingCount}件目)</div>
       </div>
       <div class="days">${item.daysSinceLast}日経過</div>
     </div>`;
@@ -3709,6 +4009,7 @@ function cleanupDemoData() {
 
   data.customers = data.customers.filter(c => !demoIds.has(c.id));
   data.meetings = data.meetings.filter(m => !demoIds.has(m.customerId));
+  data.followLogs = data.followLogs.filter(l => !demoIds.has(l.customerId));
   saveData();
   refreshUserSelect();
   refreshUserMetaDisplay();
@@ -3730,8 +4031,7 @@ function getCustomerStaleDays(c) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const ids = dedupeEnabled ? getCustomerIdsForCounting(c.id) : [c.id];
   const meetings = data.meetings.filter(m => ids.includes(m.customerId) && m.date);
-  if (meetings.length === 0) return 0;
-  const past = meetings.filter(m => new Date(m.date + 'T00:00:00') <= today);
+  const past = listActualContacts(ids);
   if (past.length === 0) return 0;
   const future = meetings.some(m => new Date(m.date + 'T00:00:00') > today);
   if (future) return 0;
@@ -3925,6 +4225,7 @@ function render() {
   refreshStageTabCounts();
   renderBillingAlerts();
   renderCadenceBanner();
+  renderFollowLogs();
   renderStaleAlerts();
   renderSummary();
   renderIndustryFilter();
@@ -4271,9 +4572,10 @@ function saveCustomer() {
 function deleteCustomer(id) {
   const c = data.customers.find(x => x.id === id);
   if (!c) return;
-  if (!confirm(`「${c.companyName}」を削除してもよろしいですか？\n関連する商談履歴もすべて削除されます。`)) return;
+  if (!confirm(`「${c.companyName}」を削除してもよろしいですか？\n関連する商談履歴とフォロー実施記録もすべて削除されます。`)) return;
   data.customers = data.customers.filter(x => x.id !== id);
   data.meetings = data.meetings.filter(m => m.customerId !== id);
+  data.followLogs = data.followLogs.filter(l => l.customerId !== id);
   saveData();
   render();
 }
@@ -4311,23 +4613,34 @@ function openMeetingModal(customerId) {
 }
 
 function renderPastMeetings(customerId) {
-  const meetings = data.meetings
+  const own = data.meetings
     .filter(m => m.customerId === customerId)
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const container = document.getElementById('pastMeetings');
-  if (meetings.length === 0) {
-    container.innerHTML = '<div style="padding:16px;text-align:center;color:#95a5a6">まだ商談履歴はありません</div>';
-    return;
-  }
-  container.innerHTML = meetings.map(m => `
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  // フォローは「これからの予定」と「実際に行った記録」に分けて、商談履歴と混ぜない
+  const plans = own.filter(m => m.source === 'cadence' && !m.cadenceCompleted).reverse();
+  const meetings = own.filter(m => m.source !== 'cadence');
+  const records = listFollowRecords(c => c.id === customerId);
+  const renderItem = m => `
     <div class="meeting-item">
       <div style="flex:1">
         <div class="meeting-date">${m.date}${m.time ? ' ' + m.time : ''}</div>
         ${m.note ? `<div class="meeting-note">${escapeHtml(m.note)}</div>` : ''}
       </div>
+      ${m.source === 'cadence' ? `<button class="btn small approve" onclick="openFollowLogModal({ planId: '${m.id}' })">✓ 実施</button>` : ''}
       <button class="btn small danger" onclick="deleteMeeting('${m.id}')">削除</button>
     </div>
-  `).join('');
+  `;
+  const empty = text => `<div style="padding:12px;text-align:center;color:#64748b;font-size:0.85rem">${text}</div>`;
+  let html = `<div class="history-title">💬 商談・サポートなどの記録（${meetings.length}件）</div>` +
+    (meetings.map(renderItem).join('') || empty('まだ商談履歴はありません'));
+  if (isProEnabled() || records.length > 0) {
+    html += `<div class="history-title log">✅ フォロー実施記録（${records.length}件）</div>` +
+      (records.map(r => renderFollowRecord(r, false)).join('') || empty('まだ実施記録はありません'));
+  }
+  if (plans.length > 0) {
+    html += `<div class="history-title plan">📅 フォロー予定・未実施（${plans.length}件）</div>` + plans.map(renderItem).join('');
+  }
+  document.getElementById('pastMeetings').innerHTML = html;
 }
 
 function saveMeeting() {
@@ -4382,7 +4695,8 @@ function saveMeeting() {
 }
 
 function deleteMeeting(id) {
-  if (!confirm('この商談記録を削除しますか？')) return;
+  const target = data.meetings.find(m => m.id === id);
+  if (!confirm(target && target.source === 'cadence' ? 'このフォロー予定を削除しますか？' : 'この商談記録を削除しますか？')) return;
   data.meetings = data.meetings.filter(m => m.id !== id);
   saveData();
   renderPastMeetings(currentMeetingCustomerId);
@@ -4435,6 +4749,14 @@ function exportCSV() {
     '# 商談履歴',
     meetingHeaders.join(','),
     ...meetingRows.map(r => r.map(csvEscape).join(',')),
+    '',
+    '# フォロー実施記録',
+    ['会社名', '区分', '実施日', '方法', '行った人', '内容', '予定日', '予定の内容'].join(','),
+    ...listFollowRecords(() => true).map(r => [
+      r.customer.companyName, r.phase === 'post' ? '契約後' : '未契約', r.date,
+      r.log ? r.log.method : '', r.log ? r.log.person : '', r.log ? r.log.note.replace(/\n/g, ' ') : '',
+      r.log ? r.log.planDate : r.plan.date, r.log ? r.log.planTitle : r.plan.title || '',
+    ].map(csvEscape).join(',')),
   ].join('\n');
 
   download(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }),
@@ -4453,6 +4775,32 @@ function exportJSON() {
 }
 
 // ========== インポート ==========
+// バックアップから戻すときに、予定の種類・フォロー予定の印・実施済みの印を引き継ぐ
+function pickMeetingExtras(m) {
+  const extras = {};
+  ['endTime', 'location', 'title', 'memo', 'source', 'cadenceStep', 'cadencePhase', 'cadenceCompleted'].forEach(k => {
+    if (m[k] !== undefined) extras[k] = m[k];
+  });
+  return extras;
+}
+// 取り込む記録の顧客を探す（JSONは顧客ID、CSV等は会社名で結び付ける）
+function findImportedCustomer(item, sourceCustomers) {
+  const src = item.customerId ? sourceCustomers.find(x => x.id === item.customerId) : null;
+  return (src && data.customers.find(x => x.id === src.id)) ||
+    data.customers.find(x => x.companyName === (src ? src.companyName : item._companyName)) || null;
+}
+// フォロー実施記録を取り込む。同じ記録は更新日時の新しい方を残す
+function importFollowLogs(logs, sourceCustomers) {
+  (logs || []).forEach(l => {
+    const c = findImportedCustomer(l, sourceCustomers);
+    if (!c) return;
+    const imp = { ...l, customerId: c.id };
+    const idx = data.followLogs.findIndex(x => x.id === l.id);
+    if (idx < 0) data.followLogs.push(imp);
+    else if ((imp.updatedAt || '') > (data.followLogs[idx].updatedAt || '')) data.followLogs[idx] = imp;
+  });
+}
+
 let importStaging = null; // { customers:[], meetings:[], source:'json/csv/xlsx', workbook?:obj }
 
 function importFile(event) {
@@ -4594,13 +4942,14 @@ function findHeaderRow(rows, keywords) {
 function splitCSVSections(txt) {
   // 「# 顧客リスト」「# 商談履歴」で区切られたCSVに対応。なければ全体を顧客リストとみなす
   const lines = txt.replace(/\r\n/g, '\n').replace(/^\uFEFF/, '').split('\n');
-  const sections = { customers: { headers: [], rows: [] }, meetings: { headers: [], rows: [] } };
+  const sections = { customers: { headers: [], rows: [] }, meetings: { headers: [], rows: [] }, followLogs: { headers: [], rows: [] } };
   let mode = 'customers';
   let headersSet = false;
   for (let raw of lines) {
     const line = raw;
     if (/^#\s*顧客/.test(line)) { mode = 'customers'; headersSet = false; continue; }
     if (/^#\s*商談/.test(line)) { mode = 'meetings'; headersSet = false; continue; }
+    if (/^#\s*フォロー/.test(line)) { mode = 'followLogs'; headersSet = false; continue; } // 閲覧用。商談として取り込まない
     if (!line.trim()) { headersSet = sections[mode].headers.length > 0; continue; }
     const cells = parseCSVLine(line);
     if (!headersSet) {
@@ -4804,6 +5153,7 @@ function normalizeCustomer(c) {
     trialStartDate: c.trialStartDate || '',
     registrationDate: c.registrationDate || '',
     ...(c.contractedDate ? { contractedDate: c.contractedDate } : {}),
+    ...(c.cadenceGenerated ? { cadenceGenerated: true } : {}),
     billingAmount: c.billingAmount || '',
     billingType: c.billingType || '',
     memo: c.memo || '',
@@ -4891,10 +5241,15 @@ function confirmImport() {
 
   if (mode === 'replace') {
     if (!confirm(`現在の ${data.customers.length} 社、${data.meetings.length} 件の商談を削除して、インポート内容で置き換えます。よろしいですか？`)) return;
+    const prevCustomers = data.customers;
+    const prevLogs = data.followLogs;
     data.customers = s.customers.map(c => normalizeCustomer(c));
+    data.followLogs = [];
+    if (s.rawJson && Array.isArray(s.rawJson.followLogs)) importFollowLogs(s.rawJson.followLogs, s.customers);
+    else importFollowLogs(prevLogs, prevCustomers); // 実施記録を含まないファイルでは、今ある記録を残す
     data.meetings = s.meetings.map(m => {
-      const c = data.customers.find(x => x.companyName === m._companyName);
-      return { id: m.id, customerId: c ? c.id : null, date: m.date, time: m.time, note: m.note, createdAt: m.createdAt, updatedAt: m.updatedAt || m.createdAt || nowIso() };
+      const c = findImportedCustomer(m, s.customers);
+      return { ...pickMeetingExtras(m), id: m.id, customerId: c ? c.id : null, date: m.date, time: m.time, note: m.note, createdAt: m.createdAt, updatedAt: m.updatedAt || m.createdAt || nowIso() };
     }).filter(m => m.customerId);
   } else if (mode === 'merge') {
     if (!isProEnabled()) {
@@ -4949,6 +5304,7 @@ function confirmImport() {
         updatedAt: imp.updatedAt || imp.createdAt || nowIso(),
         source: imp.source || 'merge',
       };
+      ['cadenceStep', 'cadencePhase', 'cadenceCompleted'].forEach(k => { if (imp[k] !== undefined) m[k] = imp[k]; });
       // customerIdが解決できない場合、companyNameで再解決
       if (!m.customerId && imp._companyName) {
         const c = data.customers.find(x => x.companyName === imp._companyName);
@@ -4970,6 +5326,8 @@ function confirmImport() {
       }
     });
 
+    if (importedRaw) importFollowLogs(importedRaw.followLogs, sourceCustomers);
+
     // 役職データもマージ（後勝ち）
     if (sourceRoles) {
       if (!data.roles) data.roles = {};
@@ -4988,13 +5346,14 @@ function confirmImport() {
       mergeStats.custAdded++;
     });
     s.meetings.forEach(m => {
-      const c = data.customers.find(x => x.companyName === m._companyName);
+      const c = findImportedCustomer(m, s.customers);
       if (!c) return;
       const dup = data.meetings.some(e => e.customerId === c.id && e.date === m.date);
       if (dup) return;
-      data.meetings.push({ id: m.id, customerId: c.id, date: m.date, time: m.time, note: m.note, createdAt: m.createdAt, updatedAt: nowIso() });
+      data.meetings.push({ ...pickMeetingExtras(m), id: m.id, customerId: c.id, date: m.date, time: m.time, note: m.note, createdAt: m.createdAt, updatedAt: nowIso() });
       mergeStats.meetAdded++;
     });
+    if (s.rawJson) importFollowLogs(s.rawJson.followLogs, s.customers);
   }
 
   // インポート後、未生成の顧客にカデンスを自動生成
@@ -5654,10 +6013,29 @@ function getEventsForDate(dateStr) {
         stage: c ? c.stage : '',
       };
     });
+  // 実施済みのフォロー予定は、予定の側に印を付ける
+  meetingEvents.forEach(ev => {
+    if (ev.source === 'cadence' && ev.cadenceCompleted) ev.title = `［実施済み］${ev.title}`;
+  });
+  // フォロー実施記録は、実際に行った日に別の項目として出す
+  const followLogEvents = data.followLogs.filter(l => l.date === dateStr).map(l => {
+    const c = data.customers.find(x => x.id === l.customerId);
+    const name = c ? c.companyName : '';
+    return {
+      id: l.id, source: 'followLog', date: l.date, time: '', customerName: name, stage: c ? c.stage : '',
+      title: `✅ フォロー実施${l.method ? `（${l.method}）` : ''} ${name}`,
+      memo: [l.person && `👤 ${l.person}`, describePlanTiming(l), l.note].filter(Boolean).join('\n'),
+    };
+  });
   // 請求日イベントを追加
   const billingEvents = getBillingEventsForDate(dateStr);
-  return [...meetingEvents, ...billingEvents]
+  return [...meetingEvents, ...followLogEvents, ...billingEvents]
     .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+}
+
+// 予定はその編集画面、フォロー実施記録は記録の編集画面を開く
+function openCalendarEvent(ev) {
+  return ev.source === 'followLog' ? `openFollowLogModal({ logId: '${ev.id}' })` : `editAppointment('${ev.id}')`;
 }
 
 function renderCalendar() {
@@ -5724,11 +6102,11 @@ function renderMonthView() {
       events.slice(0, maxShow).forEach(ev => {
         const stageCls = ev.stage ? `stage-${ev.stage}` : '';
         const pastCls = cellDate < today && !isToday ? 'past' : '';
-        const billingCls = ev.source === 'billing' ? 'billing' : '';
+        const billingCls = ev.source === 'billing' ? 'billing' : ev.source === 'followLog' ? 'follow-log' : '';
         const displayText = ev.title || ev.customerName || ev.note || '(無題)';
         const label = (ev.time ? ev.time + ' ' : '') + displayText;
         const tooltip = ev.title + (ev.memo ? '\n' + ev.memo : '') + (ev.customerName ? `\n顧客: ${ev.customerName}` : '');
-        const clickHandler = ev.virtual ? '' : `onclick="event.stopPropagation();editAppointment('${ev.id}')"`;
+        const clickHandler = ev.virtual ? '' : `onclick="event.stopPropagation();${openCalendarEvent(ev)}"`;
         html += `<span class="cal-event ${stageCls} ${pastCls} ${billingCls}" ${clickHandler} title="${escapeHtml(tooltip)}">${escapeHtml(label)}</span>`;
       });
       if (events.length > maxShow) {
@@ -5784,11 +6162,11 @@ function renderWeekView() {
       html += `<div class="time-cell" onclick="openAppointmentModal({date:'${dateStr}',time:'${String(h).padStart(2,'0')}:00'})">`;
       events.forEach(ev => {
         const stageCls = ev.stage ? `stage-${ev.stage}` : '';
-        const billingCls = ev.source === 'billing' ? 'billing' : '';
+        const billingCls = ev.source === 'billing' ? 'billing' : ev.source === 'followLog' ? 'follow-log' : '';
         const displayText = ev.title || ev.customerName || ev.note || '';
         const label = (ev.time ? ev.time + ' ' : '') + displayText;
         const tooltip = ev.title + (ev.memo ? '\n' + ev.memo : '') + (ev.customerName ? `\n顧客: ${ev.customerName}` : '');
-        const clickHandler = ev.virtual ? '' : `onclick="event.stopPropagation();editAppointment('${ev.id}')"`;
+        const clickHandler = ev.virtual ? '' : `onclick="event.stopPropagation();${openCalendarEvent(ev)}"`;
         html += `<div class="week-event cal-event ${stageCls} ${billingCls}" ${clickHandler} title="${escapeHtml(tooltip)}">${escapeHtml(label)}</div>`;
       });
       html += `</div>`;
@@ -5817,8 +6195,8 @@ function renderDayView() {
         '商談のみ':'#4a5568','トライアル開始':'#3498db','成約':'#27ae60',
         '本登録開始':'#9b59b6','失注':'#e74c3c','契約終了':'#7f8c8d'
       }[ev.stage] || '#667eea';
-      const dayItemBorderColor = ev.source === 'billing' ? '#f39c12' : stageColor;
-      const dayClickHandler = ev.virtual ? '' : `onclick="editAppointment('${ev.id}')"`;
+      const dayItemBorderColor = ev.source === 'billing' ? '#f39c12' : ev.source === 'followLog' ? '#7e22ce' : stageColor;
+      const dayClickHandler = ev.virtual ? '' : `onclick="${openCalendarEvent(ev)}"`;
       html += `<div class="cal-day-event-item" style="border-left-color:${dayItemBorderColor}" ${dayClickHandler}>
         <div class="item-time">${ev.time || (ev.source === 'billing' ? '💴' : '終日')}</div>
         <div class="item-body">
