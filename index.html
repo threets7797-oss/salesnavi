@@ -1441,8 +1441,8 @@
       <input type="checkbox" id="dedupeToggle" checked onchange="toggleDedupe()">
       <span style="font-weight:600;color:#92400e">🔁 同名+同担当者の重複を非表示</span>
     </label>
-    <button class="btn small secondary mobile-hide" onclick="mergeAllDuplicates()" style="background:#fff8e7;color:#92400e;border-color:#f59e0b">
-      🧹 重複を統合 ⭐
+    <button class="btn small secondary mobile-hide" onclick="openDuplicateModal()" style="background:#fff8e7;color:#92400e;border-color:#f59e0b">
+      🧹 重複を整理 ⭐
     </button>
   </div>
 
@@ -1664,6 +1664,18 @@
   </div>
 </div>
 
+<!-- 重複の整理モーダル -->
+<div class="modal-overlay" id="duplicateModal">
+  <div class="modal" style="max-width: 800px" role="dialog" aria-modal="true" aria-labelledby="duplicateModalTitle">
+    <h2 id="duplicateModalTitle">🧹 重複の整理</h2>
+    <div id="duplicateBody"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" onclick="closeModal('duplicateModal')">閉じる</button>
+      <button class="btn danger" id="duplicateRunBtn" onclick="cleanupSelectedDuplicates()">チェックした重複を整理</button>
+    </div>
+  </div>
+</div>
+
 <!-- インポートプレビューモーダル -->
 <div class="modal-overlay" id="importModal">
   <div class="modal" style="max-width: 800px">
@@ -1679,9 +1691,9 @@
     <div class="form-group">
       <label>取込方法</label>
       <div style="display:flex;gap:12px;flex-wrap:wrap;flex-direction:column">
-        <label style="display:flex;align-items:center;gap:6px;font-weight:400;background:#f0f9ff;padding:8px 10px;border-radius:6px;border:1px solid #93c5fd"><input type="radio" name="importMode" value="merge" checked> 🔀 <strong>賢いマージ</strong>（社内共有運用向け：IDで照合、新しい更新を優先）</label>
-        <label style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="radio" name="importMode" value="append"> 追加のみ（会社名重複はスキップ）</label>
-        <label style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="radio" name="importMode" value="replace"> 全置換（既存データ削除）</label>
+        <label style="display:flex;align-items:center;gap:6px;font-weight:400;background:#f0f9ff;padding:8px 10px;border-radius:6px;border:1px solid #93c5fd"><input type="radio" name="importMode" value="merge" checked onchange="renderImportPreview()"> 🔀 <strong>賢いマージ</strong>（登録済みの会社・同じ内容の記録は取り込まない。バックアップはIDで照合し、新しい更新を優先）</label>
+        <label style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="radio" name="importMode" value="append" onchange="renderImportPreview()"> 追加のみ（会社名重複はスキップ）</label>
+        <label style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="radio" name="importMode" value="replace" onchange="renderImportPreview()"> 全置換（既存データ削除）</label>
       </div>
     </div>
     <div class="form-group">
@@ -3043,55 +3055,172 @@ function scoreCustomer(c) {
   return stageScore * 1000 + meetingCount;
 }
 
-// 重複した顧客レコードを永続的に統合
-function mergeAllDuplicates() {
-  if (!requirePro('重複統合')) return;
+// 比較用に、全角・半角、改行、余分な空白の違いをそろえる
+function normText(s) {
+  return String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+}
+function normTime(s) {
+  const v = normText(s);
+  const m = v.match(/^(\d{1,2}):(\d{2})(:\d{2})?$/);
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : v;
+}
+function companyKey(name) {
+  return normText(getShortCompanyName(normText(name))).toLowerCase();
+}
+// 記録の中身（日付・時刻・メモ）が同じかを比べるキー
+function recordKey(company, m) {
+  return JSON.stringify([companyKey(company), m.date || '', normTime(m.time), normText(m.note)]);
+}
+
+// 会社の重複（同名+同担当者）。残すレコードを先頭にして返す
+function findDuplicateCustomerGroups() {
   const groups = new Map();
-  for (const c of data.customers) {
+  data.customers.forEach(c => {
     const key = dedupeKey(c);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(c);
-  }
-  const dupGroups = [...groups.values()].filter(g => g.length > 1);
-  if (dupGroups.length === 0) {
-    alert('統合対象の重複はありません');
-    return;
-  }
-  const totalDups = dupGroups.reduce((s, g) => s + (g.length - 1), 0);
-  if (!confirm(`同名+同担当者の重複が ${dupGroups.length} 組（合計 ${totalDups} 件の重複レコード）見つかりました。\n\n各グループで「最も進んだ案件 / 商談数の多い」レコードを残し、重複レコードを削除します。\n商談履歴は代表レコードに統合されます。\n\nよろしいですか？`)) return;
+  });
+  return [...groups.values()].filter(g => g.length > 1)
+    .map(g => g.sort((a, b) => scoreCustomer(b) - scoreCustomer(a)));
+}
 
-  let removedCount = 0;
-  let mergedMeetings = 0;
-  for (const group of dupGroups) {
-    // 最高スコアを代表に
-    group.sort((a, b) => scoreCustomer(b) - scoreCustomer(a));
-    const primary = group[0];
-    const dups = group.slice(1);
-    // 商談履歴のcustomerIdを代表に書き換え
-    dups.forEach(d => {
-      data.meetings.forEach(m => {
-        if (m.customerId === d.id) {
-          m.customerId = primary.id;
-          mergedMeetings++;
-        }
-      });
-      data.followLogs.forEach(l => { if (l.customerId === d.id) l.customerId = primary.id; });
-      removedCount++;
-    });
-    // 代表レコードに足りない情報があれば、重複から補完
-    dups.forEach(d => {
-      ['contactName','contactInfo','trialStartDate','registrationDate','billingAmount','billingType','memo','team','section','department','industry'].forEach(f => {
-        if (!primary[f] && d[f]) primary[f] = d[f];
-      });
-    });
-    // 重複レコードを削除
-    data.customers = data.customers.filter(c => !dups.some(d => d.id === c.id));
-  }
+// 同じ会社・同じ日時・同じ内容の記録（以前のCSV取り込みで別の担当者の登録に付いた写しも含む）。残す記録を先頭にして返す
+function findDuplicateRecordGroups() {
+  const byId = new Map(data.customers.map(c => [c.id, c]));
+  const groups = new Map();
+  data.meetings.forEach(m => {
+    const c = byId.get(m.customerId);
+    if (!c || !m.date) return;
+    const key = recordKey(c.companyName, m);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  });
+  const loggedPlans = new Set(data.followLogs.map(l => l.planId).filter(Boolean));
+  // フォロー予定の印や件名など、情報の多い方を残す。同じなら先に登録した方
+  const keepScore = m => (loggedPlans.has(m.id) ? 8 : 0) + (m.source === 'cadence' ? 4 : 0) + (m.cadenceCompleted ? 2 : 0) + (m.title ? 1 : 0);
+  const result = [];
+  groups.forEach(list => {
+    if (list.length < 2) return;
+    // メモが同じでも件名が違うものは別の記録として扱う
+    const titleOf = m => normText(m.title) || (normText(m.note) ? '' : normText(m.memo));
+    const titles = [...new Set(list.map(titleOf).filter(Boolean))];
+    const parts = titles.length < 2 ? [list]
+      : titles.map((t, i) => list.filter(m => titleOf(m) === t || (i === 0 && !titleOf(m))));
+    parts.filter(p => p.length > 1).forEach(p => result.push({
+      customer: byId.get(p[0].customerId),
+      items: p.sort((a, b) => keepScore(b) - keepScore(a) || (a.createdAt || '').localeCompare(b.createdAt || '')),
+    }));
+  });
+  return result.sort((a, b) => b.items[0].date.localeCompare(a.items[0].date));
+}
+
+// 同じ日・同じ会社でも、内容が違うので残す記録
+function findSameDayDifferentRecords(dupGroups) {
+  const removing = new Set(dupGroups.flatMap(g => g.items.slice(1).map(m => m.id)));
+  const byId = new Map(data.customers.map(c => [c.id, c]));
+  const groups = new Map();
+  data.meetings.forEach(m => {
+    const c = byId.get(m.customerId);
+    if (!c || !m.date || removing.has(m.id)) return;
+    const key = JSON.stringify([companyKey(c.companyName), m.date]);
+    if (!groups.has(key)) groups.set(key, { customer: c, items: [] });
+    groups.get(key).items.push(m);
+  });
+  return [...groups.values()].filter(g => g.items.length > 1)
+    .sort((a, b) => b.items[0].date.localeCompare(a.items[0].date));
+}
+
+let duplicateGroups = { customers: [], records: [] };
+
+function openDuplicateModal() {
+  if (!requirePro('重複の整理')) return;
+  const customers = findDuplicateCustomerGroups();
+  const records = findDuplicateRecordGroups();
+  duplicateGroups = { customers, records };
+  const different = findSameDayDifferentRecords(records);
+  const text = m => normText(m.note || m.title) || '（メモなし）';
+  const row = (kind, i, label, sub) => `
+    <label style="display:flex;gap:8px;align-items:flex-start;padding:8px;border-top:1px solid #edf2f7;font-weight:400;cursor:pointer">
+      <input type="checkbox" checked data-kind="${kind}" data-idx="${i}" style="margin-top:3px;width:auto">
+      <span style="flex:1;overflow-wrap:anywhere">${label}<br><small style="color:#64748b">${sub}</small></span>
+    </label>`;
+  const section = (kind, title, rows) => rows.length === 0 ? '' : `
+    <div style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <strong>${title}</strong>
+        <span>
+          <button class="btn small secondary" onclick="toggleDuplicateChecks('${kind}', true)">すべて選ぶ</button>
+          <button class="btn small secondary" onclick="toggleDuplicateChecks('${kind}', false)">すべて外す</button>
+        </span>
+      </div>
+      <div style="max-height:260px;overflow:auto;border:1px solid #edf2f7;border-radius:6px;font-size:0.85rem">${rows.join('')}</div>
+    </div>`;
+  const total = customers.length + records.length;
+  document.getElementById('duplicateBody').innerHTML = `
+    <div style="padding:10px;background:#f0f9ff;border-radius:6px;font-size:0.88rem;margin-bottom:14px">
+      ${total === 0 ? '✅ 重複は見つかりませんでした。' : 'それぞれ1件だけ残して、余分な分を削除します。残したいものはチェックを外してください。<br>実行すると、削除の前にバックアップ（.json）を自動で保存します。'}
+    </div>
+    ${section('records', `同じ日時・同じ内容の記録：${records.length}組`, records.map((g, i) => row('records', i,
+      `${escapeHtml(g.items[0].date)}${g.items[0].time ? ' ' + escapeHtml(g.items[0].time) : ''}　<strong>${escapeHtml(g.customer.companyName)}</strong>　${g.items.length}件 → 1件`,
+      escapeHtml(text(g.items[0]).slice(0, 120)))))}
+    ${section('customers', `同じ会社（同じ担当者）の登録：${customers.length}組`, customers.map((g, i) => row('customers', i,
+      `<strong>${escapeHtml(g[0].companyName)}</strong>${g[0].owner ? `（${escapeHtml(g[0].owner)}）` : ''}　${g.length}件 → 1件`,
+      `残る登録のステージ：${escapeHtml(g[0].stage)} ／ 商談・売上・実施記録は1件にまとめます`)))}
+    ${different.length === 0 ? '' : `<details style="font-size:0.85rem"><summary style="cursor:pointer">同じ日・同じ会社でも、時刻や内容が違うため残す記録：${different.length}組</summary>
+      <div style="max-height:220px;overflow:auto;margin-top:6px">${different.map(g => `<div style="padding:6px 8px;border-top:1px solid #edf2f7;overflow-wrap:anywhere">${escapeHtml(g.items[0].date)}　<strong>${escapeHtml(g.customer.companyName)}</strong>${g.items.map(m => `<br><small style="color:#64748b">・${m.time ? escapeHtml(m.time) + ' ' : ''}${escapeHtml(text(m).slice(0, 100))}</small>`).join('')}</div>`).join('')}</div></details>`}`;
+  document.getElementById('duplicateRunBtn').style.display = total === 0 ? 'none' : '';
+  document.getElementById('duplicateModal').classList.add('active');
+}
+
+function toggleDuplicateChecks(kind, checked) {
+  document.querySelectorAll(`#duplicateBody input[data-kind="${kind}"]`).forEach(el => { el.checked = checked; });
+}
+
+function cleanupSelectedDuplicates() {
+  const picked = kind => [...document.querySelectorAll(`#duplicateBody input[data-kind="${kind}"]:checked`)]
+    .map(el => duplicateGroups[kind][Number(el.dataset.idx)]);
+  const records = picked('records');
+  const customers = picked('customers');
+  if (records.length + customers.length === 0) { alert('整理する重複が選ばれていません'); return; }
+  const recordCount = records.reduce((n, g) => n + g.items.length - 1, 0);
+  const customerCount = customers.reduce((n, g) => n + g.length - 1, 0);
+  if (!confirm(`余分な記録 ${recordCount} 件と、重複した会社の登録 ${customerCount} 件を削除します。\n先にバックアップを自動で保存します。\n\nよろしいですか？`)) return;
+  exportJSON();
+  records.forEach(g => removeDuplicateRecords(g.items));
+  customers.forEach(mergeCustomerGroup);
   saveData();
   refreshUserSelect();
   refreshUserMetaDisplay();
+  closeModal('duplicateModal');
   render();
-  alert(`✅ ${removedCount} 件の重複レコードを統合しました。\n${mergedMeetings} 件の商談を代表レコードに紐付け直しました。`);
+  if (displayMode !== 'table') renderCalendar();
+  alert(`✅ 重複を整理しました\n記録: ${recordCount}件を削除\n会社の登録: ${customerCount}件を統合`);
+}
+
+// 先頭の記録だけを残す。実施記録とのつながりは残す記録へ移す
+function removeDuplicateRecords([keep, ...extras]) {
+  const ids = new Set(extras.map(m => m.id));
+  data.followLogs.forEach(l => { if (ids.has(l.planId)) l.planId = keep.id; });
+  if (keep.source === 'cadence' && extras.some(m => m.cadenceCompleted)) keep.cadenceCompleted = true;
+  keep.updatedAt = nowIso();
+  data.meetings = data.meetings.filter(m => m === keep || !ids.has(m.id));
+}
+
+// 先頭の会社だけを残す。商談・実施記録・月次売上と、足りない項目は残す会社へ移す
+function mergeCustomerGroup([primary, ...dups]) {
+  const ids = new Set(dups.map(d => d.id));
+  data.meetings.forEach(m => { if (ids.has(m.customerId)) m.customerId = primary.id; });
+  data.followLogs.forEach(l => { if (ids.has(l.customerId)) l.customerId = primary.id; });
+  dups.forEach(d => {
+    ['contactName','contactInfo','trialStartDate','registrationDate','contractedDate','billingAmount','billingType','memo','team','section','department','industry','cadenceGenerated'].forEach(f => {
+      if (!primary[f] && d[f]) primary[f] = d[f];
+    });
+    if (!primary.billingDay && d.billingDay) primary.billingDay = d.billingDay;
+    if ((primary.yearlyBillingTiming || 'same') === 'same' && d.yearlyBillingTiming) primary.yearlyBillingTiming = d.yearlyBillingTiming;
+    primary.monthlySales = { ...(d.monthlySales || {}), ...(primary.monthlySales || {}) };
+  });
+  primary.updatedAt = nowIso();
+  data.customers = data.customers.filter(c => !ids.has(c.id));
 }
 
 // ========== 階層フィルタ(集約スコープ) ==========
@@ -5032,6 +5161,7 @@ function rowsToCustomers(headers, rows) {
       contactName: get('contactName'),
       contactInfo: get('contactInfo'),
       stage: stage,
+      _stageBlank: !get('stage'),
       trialStartDate: normalizeDate(get('trialStartDate')),
       registrationDate: normalizeDate(get('registrationDate')),
       billingAmount: get('billingAmount').replace(/[^\d.-]/g, ''),
@@ -5058,6 +5188,7 @@ function rowsToCustomers(headers, rows) {
       if (stageOrder.indexOf(c.stage) > stageOrder.indexOf(existing.stage)) {
         existing.stage = c.stage;
       }
+      if (!c._stageBlank) existing._stageBlank = false;
       ['contactName', 'contactInfo', 'trialStartDate', 'registrationDate', 'billingAmount', 'billingType', 'memo', 'team', 'section', 'department', 'industry'].forEach(f => {
         if (!existing[f] && c[f]) existing[f] = c[f];
       });
@@ -5168,6 +5299,80 @@ function normalizeCustomer(c) {
   };
 }
 
+// ===== CSV・Excelの重複判定 =====
+// CSV・ExcelにはIDがないので、会社名（株式会社等の有無は区別しない）と記録の中身で登録済みかを判断する
+function planTabularImport(s, mode) {
+  const base = mode === 'replace' ? { customers: [], meetings: [] } : data;
+  const plan = { customers: [], sameCustomers: 0, changedCustomers: [], meetings: [], sameMeetings: 0, skippedPlans: 0, unresolved: 0 };
+
+  const byCompany = new Map();
+  const register = c => {
+    const key = companyKey(c.companyName);
+    if (!byCompany.has(key)) byCompany.set(key, []);
+    byCompany.get(key).push(c);
+  };
+  base.customers.forEach(register);
+
+  const resolved = new Map(); // ファイル内の顧客ID → 登録先の顧客
+  s.customers.forEach(c => {
+    const same = byCompany.get(companyKey(c.companyName)) || [];
+    const owner = normText(c.owner);
+    // 担当者が違えば別の案件。どちらかが空欄で候補が1つなら同じ会社とみなす
+    const existing = same.find(x => normText(x.owner) === owner) ||
+      (mode === 'append' || (same.length === 1 && (!owner || !normText(same[0].owner))) ? same[0] : null);
+    if (existing) {
+      resolved.set(c.id, existing);
+      plan.sameCustomers++;
+      if (hasDifferentValues(existing, c)) plan.changedCustomers.push(existing.companyName);
+    } else {
+      const nc = { ...normalizeCustomer(c), updatedAt: nowIso() };
+      resolved.set(c.id, nc);
+      plan.customers.push(nc);
+      register(nc);
+    }
+  });
+
+  const nameById = new Map(base.customers.map(c => [c.id, c.companyName]));
+  const seen = new Set(base.meetings.filter(m => nameById.has(m.customerId)).map(m => recordKey(nameById.get(m.customerId), m)));
+  const added = new Set(plan.customers);
+  const today = localDateStr(new Date());
+  s.meetings.forEach(m => {
+    const c = resolved.get(m.customerId) || (byCompany.get(companyKey(m._companyName)) || [])[0];
+    if (!c) { plan.unresolved++; return; }
+    const key = recordKey(c.companyName, m);
+    if (seen.has(key)) { plan.sameMeetings++; return; }
+    seen.add(key);
+    const nm = { id: m.id, customerId: c.id, date: m.date, time: normTime(m.time), note: m.note, createdAt: m.createdAt, updatedAt: nowIso(), source: 'merge' };
+    // CSV出力には自動作成のフォロー予定（【F1】など）も入っている。商談として取り込まない
+    const step = normText(m.note).match(/^【F(\d+)】.* - /);
+    if (step && !added.has(c)) { plan.skippedPlans++; return; }
+    if (step && m.date >= today) {
+      Object.assign(nm, { title: m.note, memo: '', source: 'cadence', cadenceStep: Number(step[1]), cadencePhase: getFollowPhase(c.stage), cadenceCompleted: false });
+    }
+    plan.meetings.push(nm);
+  });
+  return plan;
+}
+
+// 登録済みの会社と、ファイルに書かれている値が違うか（ファイルの空欄は比べない）
+function hasDifferentValues(existing, c) {
+  const fields = ['industry', 'contactName', 'contactInfo', 'trialStartDate', 'registrationDate', 'billingAmount', 'billingType', 'memo', 'owner', 'team', 'section', 'department'];
+  return fields.some(f => normText(c[f]) && normText(c[f]) !== normText(existing[f])) ||
+    (!c._stageBlank && c.stage !== existing.stage);
+}
+
+function describeImportPlan(plan) {
+  const lines = [];
+  if (plan.sameCustomers || plan.sameMeetings) lines.push(`登録済みのため取り込まない: 会社 ${plan.sameCustomers}件 / 同じ内容の記録 ${plan.sameMeetings}件`);
+  if (plan.skippedPlans) lines.push(`自動作成のフォロー予定のため取り込まない: ${plan.skippedPlans}件`);
+  if (plan.unresolved) lines.push(`会社が見つからないため取り込まない: 記録 ${plan.unresolved}件`);
+  if (plan.changedCustomers.length) {
+    const names = plan.changedCustomers.slice(0, 5).join('、') + (plan.changedCustomers.length > 5 ? ` 他${plan.changedCustomers.length - 5}社` : '');
+    lines.push(`登録内容がファイルと違う会社: ${plan.changedCustomers.length}社（${names}）。今の登録をそのまま残します`);
+  }
+  return lines;
+}
+
 // ===== インポートモーダル =====
 function openImportModal(fileName, showSheetSelector) {
   document.getElementById('importFileName').value = fileName;
@@ -5226,7 +5431,19 @@ function renderImportPreview() {
   } else {
     meetPreviewGroup.style.display = 'none';
   }
-  summary.innerHTML = `📊 顧客 <strong>${s.customers.length}</strong> 件、商談 <strong>${s.meetings.length}</strong> 件を取り込みます（ソース: ${s.source.toUpperCase()}）`;
+  summary.innerHTML = `📊 顧客 <strong>${s.customers.length}</strong> 件、商談 <strong>${s.meetings.length}</strong> 件を読み取りました（ソース: ${s.source.toUpperCase()}）`;
+  if (s.source !== 'json') {
+    const plan = planTabularImport(s, document.querySelector('input[name="importMode"]:checked').value);
+    summary.innerHTML += `<br>🆕 新しく追加: 会社 <strong>${plan.customers.length}</strong> 件 / 商談 <strong>${plan.meetings.length}</strong> 件` +
+      describeImportPlan(plan).map(l => `<br>⏭️ ${escapeHtml(l)}`).join('');
+  }
+}
+
+function applyImportPlan(plan, stats) {
+  data.customers.push(...plan.customers);
+  data.meetings.push(...plan.meetings);
+  stats.custAdded = plan.customers.length;
+  stats.meetAdded = plan.meetings.length;
 }
 
 function confirmImport() {
@@ -5237,17 +5454,18 @@ function confirmImport() {
     return;
   }
 
+  const plan = s.source === 'json' ? null : planTabularImport(s, mode);
   let mergeStats = { custUpdated: 0, custAdded: 0, custSkipped: 0, meetUpdated: 0, meetAdded: 0, meetSkipped: 0 };
 
   if (mode === 'replace') {
-    if (!confirm(`現在の ${data.customers.length} 社、${data.meetings.length} 件の商談を削除して、インポート内容で置き換えます。よろしいですか？`)) return;
+    if (!confirm(`現在の ${data.customers.length} 社、${data.meetings.length} 件の商談を削除して、インポート内容で置き換えます。${plan ? '\nCSV・Excelには月次売上が入っていないため、入力済みの月次売上も消えます。' : ''}よろしいですか？`)) return;
     const prevCustomers = data.customers;
     const prevLogs = data.followLogs;
-    data.customers = s.customers.map(c => normalizeCustomer(c));
+    data.customers = plan ? plan.customers : s.customers.map(c => normalizeCustomer(c));
     data.followLogs = [];
     if (s.rawJson && Array.isArray(s.rawJson.followLogs)) importFollowLogs(s.rawJson.followLogs, s.customers);
     else importFollowLogs(prevLogs, prevCustomers); // 実施記録を含まないファイルでは、今ある記録を残す
-    data.meetings = s.meetings.map(m => {
+    data.meetings = plan ? plan.meetings : s.meetings.map(m => {
       const c = findImportedCustomer(m, s.customers);
       return { ...pickMeetingExtras(m), id: m.id, customerId: c ? c.id : null, date: m.date, time: m.time, note: m.note, createdAt: m.createdAt, updatedAt: m.updatedAt || m.createdAt || nowIso() };
     }).filter(m => m.customerId);
@@ -5256,7 +5474,10 @@ function confirmImport() {
       showProUpgradePrompt('賢いマージ機能');
       return;
     }
-    // 賢いマージ: ID一致で更新日時の新しい方が勝つ。ID新規は追加
+    if (plan) {
+      applyImportPlan(plan, mergeStats);
+    } else {
+    // 賢いマージ（バックアップJSON）: ID一致で更新日時の新しい方が勝つ。ID新規は追加
     const importedRaw = s.rawJson || null; // JSONからの場合 raw データを優先
 
     // s.customers は normalize済みではないため、JSONインポート時のIDを保持
@@ -5335,6 +5556,9 @@ function confirmImport() {
         data.roles[owner] = role;
       });
     }
+    }
+  } else if (plan) {
+    applyImportPlan(plan, mergeStats);
   } else {
     // 追加モード：会社名重複は新規分をスキップ
     const existingNames = new Set(data.customers.map(c => c.companyName));
@@ -5348,7 +5572,8 @@ function confirmImport() {
     s.meetings.forEach(m => {
       const c = findImportedCustomer(m, s.customers);
       if (!c) return;
-      const dup = data.meetings.some(e => e.customerId === c.id && e.date === m.date);
+      // 同じ日でも内容が違えば別の記録として取り込む
+      const dup = data.meetings.some(e => e.customerId === c.id && recordKey('', e) === recordKey('', m));
       if (dup) return;
       data.meetings.push({ ...pickMeetingExtras(m), id: m.id, customerId: c.id, date: m.date, time: m.time, note: m.note, createdAt: m.createdAt, updatedAt: nowIso() });
       mergeStats.meetAdded++;
@@ -5366,7 +5591,9 @@ function confirmImport() {
   let cadenceMsg = cadenceResult.targetCount > 0
     ? `\n\n🔄 フォローアップ予定を ${cadenceResult.targetCount} 社に対して ${cadenceResult.totalAdded} 件生成しました`
     : '';
-  if (mode === 'merge') {
+  if (plan && mode !== 'replace') {
+    alert(`✅ 取り込み完了\n\n新しく追加: 会社 ${mergeStats.custAdded}件 / 商談 ${mergeStats.meetAdded}件${describeImportPlan(plan).map(l => '\n' + l).join('')}${cadenceMsg}`);
+  } else if (mode === 'merge') {
     alert(`✅ 賢いマージ完了\n\n顧客: 追加${mergeStats.custAdded}件 / 更新${mergeStats.custUpdated}件 / スキップ${mergeStats.custSkipped}件\n商談: 追加${mergeStats.meetAdded}件 / 更新${mergeStats.meetUpdated}件 / スキップ${mergeStats.meetSkipped}件${cadenceMsg}`);
   } else if (mode === 'replace') {
     alert(`✅ 全置換完了\n顧客: ${data.customers.length}件 / 商談: ${data.meetings.length}件${cadenceMsg}`);
