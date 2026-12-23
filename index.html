@@ -1193,11 +1193,27 @@
   .billing-alert.collapsed .stale-alert-body { display: none; }
 
   /* フォロー予定バナーも強化 */
-  #cadenceBanner.has-today {
+  .cadence-banner.has-today {
     animation: pulseFollow 2s ease-in-out infinite;
     border-width: 3px;
-    border-color: #059669;
   }
+  /* 未契約＝青 / 契約後＝緑 で色分け */
+  .cadence-banner.phase-pre { background: linear-gradient(135deg,#dbeafe 0%,#bfdbfe 100%); border-color: #3b82f6; }
+  .cadence-banner.phase-post { background: linear-gradient(135deg,#d1fae5 0%,#a7f3d0 100%); border-color: #10b981; }
+  .cadence-banner.phase-pre .lbl, .cadence-banner.phase-pre .toggle-arrow { color: #1e40af; }
+  .cadence-banner.phase-post .lbl, .cadence-banner.phase-post .toggle-arrow { color: #065f46; }
+  .cadence-banner.phase-pre .badge { background: #2563eb; }
+  .cadence-banner.phase-post .badge { background: #059669; }
+  .stale-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 8px; max-height: none; overflow: visible; background: transparent; padding: 0; }
+  .stale-group { background: white; border-radius: 6px; padding: 4px; min-width: 0; }
+  .stale-group-list { max-height: 280px; overflow-y: auto; }
+  .stale-group-title { font-weight: 700; font-size: 0.88rem; padding: 8px 12px; border-radius: 4px; }
+  .stale-group-title.phase-pre { background: #dbeafe; color: #1e40af; }
+  .stale-group-title.phase-post { background: #d1fae5; color: #065f46; }
+  .cadence-tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .cadence-tabs button { flex: 1; min-width: 200px; padding: 10px; border: 2px solid #dcdfe3; border-radius: 6px; background: white; color: #4a5568; font-weight: 600; cursor: pointer; }
+  .cadence-tabs button.active.phase-pre { background: #dbeafe; border-color: #3b82f6; color: #1e40af; }
+  .cadence-tabs button.active.phase-post { background: #d1fae5; border-color: #10b981; color: #065f46; }
   @keyframes pulseFollow {
     0%, 100% { box-shadow: 0 2px 8px rgba(16,185,129,0.3); }
     50% { box-shadow: 0 4px 20px rgba(16,185,129,0.7); transform: scale(1.005); }
@@ -1279,16 +1295,27 @@
     <div class="stale-alert-body" id="billingAlertBody"></div>
   </div>
 
-  <!-- フォローカデンス通知バナー -->
-  <div class="stale-alert" id="cadenceBanner" style="display:none;background:linear-gradient(135deg,#d1fae5 0%,#a7f3d0 100%);border-color:#10b981">
-    <div class="stale-alert-header" onclick="document.getElementById('cadenceBanner').classList.toggle('collapsed')">
-      <div class="lbl" style="color:#065f46">🔄 <span>フォロー予定</span> <span class="badge" id="cadenceBadge" style="background:#059669">0</span></div>
+  <!-- フォローカデンス通知バナー（未契約 / 契約後） -->
+  <div class="stale-alert cadence-banner phase-pre" id="cadenceBanner-pre" style="display:none">
+    <div class="stale-alert-header" onclick="document.getElementById('cadenceBanner-pre').classList.toggle('collapsed')">
+      <div class="lbl">🌱 <span>未契約のお客様のフォロー予定</span> <span class="badge" id="cadenceBadge-pre">0</span></div>
       <div style="display:flex;align-items:center;gap:12px">
-        <button class="btn small secondary" onclick="event.stopPropagation();openCadenceModal()" style="font-size:0.78rem">⚙️ 設定</button>
-        <span class="toggle-arrow" style="color:#065f46">▼</span>
+        <button class="btn small secondary" onclick="event.stopPropagation();openCadenceModal('pre')" style="font-size:0.78rem">⚙️ 設定</button>
+        <span class="toggle-arrow">▼</span>
       </div>
     </div>
-    <div class="stale-alert-body" id="cadenceBannerBody"></div>
+    <div class="stale-alert-body" id="cadenceBannerBody-pre"></div>
+  </div>
+
+  <div class="stale-alert cadence-banner phase-post" id="cadenceBanner-post" style="display:none">
+    <div class="stale-alert-header" onclick="document.getElementById('cadenceBanner-post').classList.toggle('collapsed')">
+      <div class="lbl">🤝 <span>契約後のお客様のフォロー予定</span> <span class="badge" id="cadenceBadge-post">0</span></div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="btn small secondary" onclick="event.stopPropagation();openCadenceModal('post')" style="font-size:0.78rem">⚙️ 設定</button>
+        <span class="toggle-arrow">▼</span>
+      </div>
+    </div>
+    <div class="stale-alert-body" id="cadenceBannerBody-post"></div>
   </div>
 
   <!-- 放置案件アラート -->
@@ -1304,7 +1331,7 @@
         <span class="toggle-arrow">▼</span>
       </div>
     </div>
-    <div class="stale-alert-body" id="staleAlertBody"></div>
+    <div class="stale-alert-body stale-groups" id="staleAlertBody"></div>
   </div>
 
   <!-- ステージタブバー -->
@@ -1869,16 +1896,22 @@
   <div class="modal" style="max-width: 750px">
     <h2>🔄 フォローカデンス設定</h2>
     <div style="background:#d1fae5;border-left:3px solid #10b981;padding:10px 14px;border-radius:4px;font-size:0.85rem;margin-bottom:16px;color:#065f46">
-      <strong>初回接点日を起点にして、指定した日数後に自動でフォロー予定をカレンダーに投入します。</strong><br>
-      これで「追跡情報なし」の案件を機械的にゼロにできます。
+      <strong>「未契約」と「契約後」で、別々のフォロー予定を自動でカレンダーに投入します。</strong><br>
+      ステージが「成約」「本登録開始」になると、残っている未契約用の予定は契約後用の予定に自動で入れ替わります。
     </div>
 
     <div class="form-group">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;background:#f5f7ff;padding:10px 12px;border-radius:6px">
         <input type="checkbox" id="cadenceAutoToggle" checked>
-        <span style="font-weight:600">🤖 新規顧客登録・初回商談記録時に自動でフォロー予定を生成</span>
+        <span style="font-weight:600">🤖 新規顧客登録・初回商談記録・契約時に自動でフォロー予定を生成</span>
       </label>
     </div>
+
+    <div class="cadence-tabs">
+      <button type="button" class="phase-pre" id="cadenceTab-pre" onclick="switchCadenceTab('pre')">🌱 未契約のお客様</button>
+      <button type="button" class="phase-post" id="cadenceTab-post" onclick="switchCadenceTab('post')">🤝 契約後のお客様</button>
+    </div>
+    <div id="cadenceTabDesc" style="font-size:0.85rem;color:#4a5568;margin-bottom:8px"></div>
 
     <div style="overflow-x:auto;margin-bottom:12px">
       <table style="width:100%;border-collapse:collapse">
@@ -1897,7 +1930,7 @@
     <div style="display:flex;gap:8px;margin-bottom:12px">
       <button class="btn small secondary" onclick="addCadenceStep()">+ タッチポイント追加</button>
       <button class="btn small secondary" onclick="resetCadenceDefaults()">🔙 デフォルトに戻す</button>
-      <button class="btn small secondary" onclick="bulkGenerateCadence()" style="margin-left:auto">🚀 既存全顧客に一括生成</button>
+      <button class="btn small secondary" onclick="bulkGenerateCadence()" id="cadenceBulkBtn" style="margin-left:auto">🚀 一括生成</button>
     </div>
 
     <div style="background:#fff8e7;border-left:3px solid #f59e0b;padding:10px 14px;border-radius:4px;font-size:0.82rem;color:#92400e;margin-bottom:12px">
@@ -2970,7 +3003,7 @@ const DEFAULT_CADENCE = [
   { daysAfter: 90, action: '復活提案', type: 'follow', note: '3ヶ月経過 - 状況変化のヒアリング・再提案' },
 ];
 
-// 本登録開始（成約後）のお客様用：定着フォローアップカデンス（本登録日基準）
+// 契約後（成約・本登録開始）のお客様用：定着フォローアップカデンス
 const DEFAULT_POST_REGISTER_CADENCE = [
   { daysAfter: 30, action: '定着フォローアップ（1ヶ月）', type: 'follow', note: '立ち上がり確認・初期不明点のヒアリング' },
   { daysAfter: 90, action: '定着フォローアップ（3ヶ月）', type: 'follow', note: '活用状況の確認・追加サポートの提案' },
@@ -2978,6 +3011,23 @@ const DEFAULT_POST_REGISTER_CADENCE = [
   { daysAfter: 270, action: '定着フォローアップ（9ヶ月）', type: 'follow', note: 'アップセル・クロスセルの機会確認' },
   { daysAfter: 365, action: '定着フォローアップ（12ヶ月）', type: 'follow', note: '契約更新・年次レビュー' },
 ];
+
+// フォローの区分: pre=未契約（商談のみ・トライアル開始・失注） / post=契約後（成約・本登録開始・契約終了）
+const FOLLOW_PHASES = {
+  pre: { label: '未契約のお客様', desc: '対象：商談のみ・トライアル開始 ／ 起点：初回商談日（なければ登録日）' },
+  post: { label: '契約後のお客様', desc: '対象：成約・本登録開始 ／ 起点：本登録開始日（未入力なら成約にした日）' },
+};
+function getFollowPhase(stage) {
+  return ['成約', '本登録開始', '契約終了'].includes(stage) ? 'post' : 'pre';
+}
+// フォロー予定そのものがどちらの区分用に作られたか（区分の記録がない旧データはタイトルで判定）
+function getMeetingFollowPhase(m) {
+  if (m.cadencePhase) return m.cadencePhase;
+  return (m.title || '').includes('定着フォローアップ') ? 'post' : 'pre';
+}
+function loadCadenceByPhase(phase) {
+  return phase === 'post' ? loadPostRegisterCadence() : loadCadenceTemplate();
+}
 
 function loadCadenceTemplate() {
   try {
@@ -3002,17 +3052,35 @@ function savePostRegisterCadence(tpl) {
   localStorage.setItem(POST_REGISTER_CADENCE_KEY, JSON.stringify(tpl));
 }
 
-// 既存のカデンス予定(【F】タグ付き・未完了・未来)を削除
-function clearPendingCadenceForCustomer(customerId) {
+// 既存のカデンス予定(【F】タグ付き・未完了・未来)を削除。phase指定時はその区分用の予定だけ
+function clearPendingCadenceForCustomer(customerId, phase) {
   const today = localDateStr(new Date());
   const ids = dedupeEnabled ? getCustomerIdsForCounting(customerId) : [customerId];
   data.meetings = data.meetings.filter(m => {
     if (!ids.includes(m.customerId)) return true;
     if (m.source !== 'cadence') return true;
     if (m.cadenceCompleted) return true; // 完了済みは残す
+    if (phase && getMeetingFollowPhase(m) !== phase) return true;
     if (m.date && m.date < today) return true; // 過去分は残す
     return false; // 未来の未完了カデンスは削除
   });
+}
+
+// ステージ変更時に、未契約用⇔契約後用のフォロー予定を入れ替える
+function switchCadenceOnStageChange(customerId, oldStage, newStage) {
+  const c = data.customers.find(x => x.id === customerId);
+  if (!c || oldStage === newStage) return;
+  if (newStage === '失注' || newStage === '契約終了') return; // 終了した案件には新しい予定を作らない
+  const phaseChanged = getFollowPhase(oldStage) !== getFollowPhase(newStage);
+  if (phaseChanged) {
+    if (getFollowPhase(newStage) === 'post') c.contractedDate = localDateStr(new Date());
+    else delete c.contractedDate;
+  }
+  if (!phaseChanged && newStage !== '本登録開始') return;
+  if (!isProEnabled() || !isCadenceAutoEnabled()) return;
+  clearPendingCadenceForCustomer(customerId);
+  c.cadenceGenerated = false;
+  generateCadenceForCustomer(customerId);
 }
 
 function isCadenceAutoEnabled() {
@@ -3030,20 +3098,19 @@ function generateCadenceForCustomer(customerId, options) {
   // 本登録済で12ヶ月経過はフォロー予定を生成しない
   if (isRegisteredFollowExpired(c)) return { added: 0, reason: '本登録から12ヶ月経過のため対象外' };
 
-  // 本登録開始のお客様は「定着フォローアップ」カデンス（本登録日基準）
-  const isPostRegister = c.stage === '本登録開始' && c.registrationDate;
-  const tpl = isPostRegister
-    ? (loadPostRegisterCadence())
-    : loadCadenceTemplate();
+  // 未契約と契約後で別のテンプレートを使う
+  const phase = getFollowPhase(c.stage);
+  const tpl = loadCadenceByPhase(phase);
   if (tpl.length === 0) return { added: 0, reason: 'カデンステンプレートが空' };
 
   // アンカー日決定
-  // - 本登録開始: 本登録日
-  // - その他: 初回商談日 > 顧客登録日
+  // - 契約後: 本登録開始日 > 成約にした日（記録がなければ今日を記録）
+  // - 未契約: 初回商談日 > 顧客登録日
   const ids = dedupeEnabled ? getCustomerIdsForCounting(customerId) : [customerId];
   let anchorDate = null;
-  if (isPostRegister) {
-    anchorDate = c.registrationDate;
+  if (phase === 'post') {
+    if (!c.registrationDate && !c.contractedDate) c.contractedDate = localDateStr(new Date());
+    anchorDate = c.registrationDate || c.contractedDate;
   } else {
     const customerMeetings = data.meetings.filter(m => ids.includes(m.customerId) && m.date);
     if (customerMeetings.length > 0) {
@@ -3072,6 +3139,7 @@ function generateCadenceForCustomer(customerId, options) {
     const dup = data.meetings.some(m =>
       ids.includes(m.customerId) &&
       m.title && m.title.includes(tag) && m.date &&
+      getMeetingFollowPhase(m) === phase &&
       Math.abs(new Date(m.date + 'T00:00:00') - target) <= 25 * 3600 * 1000 // 旧版で1日ずれて作られた予定も同じ予定とみなす
     );
     if (dup) return;
@@ -3088,6 +3156,7 @@ function generateCadenceForCustomer(customerId, options) {
       updatedAt: nowIso(),
       source: 'cadence',
       cadenceStep: idx + 1,
+      cadencePhase: phase,
       cadenceCompleted: false,
     });
     added++;
@@ -3164,28 +3233,59 @@ function autoGenerateCadenceForImported() {
   return { targetCount, totalAdded };
 }
 
-// 全既存顧客に対して一括でカデンスを生成
+// 設定画面で選択中の区分（未契約 or 契約後）の既存顧客に、一括でカデンスを生成
 function bulkGenerateCadence() {
   if (!requirePro('カデンス一括生成')) return;
-  if (!confirm(`全顧客に対して、初回商談日を基準にフォローカデンスを一括生成します。\n\n現在のテンプレート:\n${loadCadenceTemplate().map(s => `  ${s.daysAfter}日後: ${s.action}`).join('\n')}\n\nよろしいですか？`)) return;
+  const phase = cadenceTab;
+  // 画面で編集中の内容と違う予定が作られないよう、保存済みかを確認
+  if (JSON.stringify(cadenceSteps(getCadenceFromForm())) !== JSON.stringify(cadenceSteps(loadCadenceByPhase(phase)))) {
+    alert('設定が変更されています。先に「保存」を押してから、一括生成してください。');
+    return;
+  }
+  const other = phase === 'post' ? 'pre' : 'post';
+  const targets = data.customers.filter(c =>
+    c.stage !== '失注' && c.stage !== '契約終了' && getFollowPhase(c.stage) === phase && !isRegisteredFollowExpired(c));
+  const anchorNote = phase === 'post'
+    ? '起点：本登録開始日（未入力なら成約にした日。その記録もない会社は今日）'
+    : '起点：初回商談日';
+  if (!confirm(`${FOLLOW_PHASES[phase].label}（${targets.length}社）に、フォロー予定を一括生成します。\n${anchorNote}\n\n現在のテンプレート:\n${loadCadenceByPhase(phase).map(s => `  ${s.daysAfter}日後: ${s.action}`).join('\n')}\n\n※ 残っている「${FOLLOW_PHASES[other].label}」用の未来の予定は削除されます。\n\nよろしいですか？`)) return;
   let totalAdded = 0, targetCount = 0;
-  data.customers.forEach(c => {
-    if (c.stage === '失注' || c.stage === '契約終了') return;
+  targets.forEach(c => {
+    clearPendingCadenceForCustomer(c.id, other);
     const r = generateCadenceForCustomer(c.id);
     if (r.added > 0) { totalAdded += r.added; targetCount++; }
   });
+  saveData();
   render();
   alert(`✅ ${targetCount}社に対して合計${totalAdded}件のフォロー予定を生成しました`);
 }
 
 // ========== カデンス設定モーダル ==========
-function openCadenceModal() {
+let cadenceTab = 'pre';
+let cadenceDrafts = { pre: [], post: [] }; // 編集中の内容（保存を押すまで確定しない）
+
+function cadenceSteps(tpl) {
+  return tpl.map(s => [s.daysAfter, s.action, s.note || '']);
+}
+
+function openCadenceModal(phase) {
   if (!requirePro('フォローカデンス設定')) return;
-  const tpl = loadCadenceTemplate();
-  const autoOn = isCadenceAutoEnabled();
-  document.getElementById('cadenceAutoToggle').checked = autoOn;
-  renderCadenceTable(tpl);
+  document.getElementById('cadenceAutoToggle').checked = isCadenceAutoEnabled();
+  cadenceDrafts = { pre: loadCadenceTemplate(), post: loadPostRegisterCadence() };
+  showCadenceTab(phase || 'pre');
   document.getElementById('cadenceModal').classList.add('active');
+}
+
+function showCadenceTab(phase) {
+  cadenceTab = phase;
+  ['pre', 'post'].forEach(p => document.getElementById('cadenceTab-' + p).classList.toggle('active', p === phase));
+  document.getElementById('cadenceTabDesc').textContent = FOLLOW_PHASES[phase].desc;
+  document.getElementById('cadenceBulkBtn').textContent = `🚀 ${FOLLOW_PHASES[phase].label}に一括生成`;
+  renderCadenceTable(cadenceDrafts[phase]);
+}
+function switchCadenceTab(phase) {
+  cadenceDrafts[cadenceTab] = getCadenceFromForm();
+  showCadenceTab(phase);
 }
 
 function renderCadenceTable(tpl) {
@@ -3224,38 +3324,49 @@ function getCadenceFromForm() {
   return tpl.sort((a, b) => a.daysAfter - b.daysAfter);
 }
 function saveCadenceSettings() {
-  const tpl = getCadenceFromForm();
-  if (tpl.length === 0) {
-    if (!confirm('タッチポイントが0件です。空のテンプレートを保存しますか？')) return;
+  cadenceDrafts[cadenceTab] = getCadenceFromForm();
+  const { pre, post } = cadenceDrafts;
+  const empty = ['pre', 'post'].filter(p => cadenceDrafts[p].length === 0).map(p => FOLLOW_PHASES[p].label);
+  if (empty.length > 0) {
+    if (!confirm(`${empty.join('・')}のタッチポイントが0件です。空のテンプレートを保存しますか？`)) return;
   }
-  saveCadenceTemplate(tpl);
+  saveCadenceTemplate(pre);
+  savePostRegisterCadence(post);
   setCadenceAuto(document.getElementById('cadenceAutoToggle').checked);
   closeModal('cadenceModal');
   render();
-  alert(`✅ カデンステンプレートを保存しました（${tpl.length}ステップ）`);
+  alert(`✅ フォロー設定を保存しました（未契約 ${pre.length}ステップ / 契約後 ${post.length}ステップ）`);
 }
 function resetCadenceDefaults() {
-  if (!confirm('デフォルトのテンプレート（14日/30日/90日）に戻しますか？')) return;
-  renderCadenceTable(DEFAULT_CADENCE.slice());
+  const defaults = cadenceTab === 'post' ? DEFAULT_POST_REGISTER_CADENCE : DEFAULT_CADENCE;
+  if (!confirm(`${FOLLOW_PHASES[cadenceTab].label}のテンプレートをデフォルト（${defaults.map(s => s.daysAfter + '日').join('/')}）に戻しますか？`)) return;
+  renderCadenceTable(defaults.slice());
 }
 
 // ========== カデンスバナー描画 ==========
 function renderCadenceBanner() {
-  const banner = document.getElementById('cadenceBanner');
+  const upcoming = getUpcomingCadenceEvents(7);
+  const overdue = getOverdueCadenceEvents();
+  ['pre', 'post'].forEach(phase => {
+    const inPhase = item => getFollowPhase(item.customer.stage) === phase;
+    renderCadencePhaseBanner(phase, upcoming.filter(inPhase), overdue.filter(inPhase));
+  });
+}
+
+function renderCadencePhaseBanner(phase, upcoming, overdue) {
+  const banner = document.getElementById('cadenceBanner-' + phase);
   if (!banner) return;
   if (!isProEnabled()) {
     banner.style.display = 'none';
     return;
   }
-  const upcoming = getUpcomingCadenceEvents(7);
-  const overdue = getOverdueCadenceEvents();
   const total = upcoming.length + overdue.length;
   if (total === 0) {
     banner.style.display = 'none';
     return;
   }
   banner.style.display = '';
-  document.getElementById('cadenceBadge').textContent = `${total}件`;
+  document.getElementById('cadenceBadge-' + phase).textContent = `${total}件`;
 
   const today = localDateStr(new Date());
   // 今日のフォロー予定または実施期限超過があればパルスアニメーション
@@ -3279,7 +3390,7 @@ function renderCadenceBanner() {
       html += renderCadenceItem(item, false);
     });
   }
-  document.getElementById('cadenceBannerBody').innerHTML = html;
+  document.getElementById('cadenceBannerBody-' + phase).innerHTML = html;
 }
 
 function renderCadenceItem(item, isOverdue) {
@@ -3291,7 +3402,7 @@ function renderCadenceItem(item, isOverdue) {
   const badgeTextColor = isOverdue ? '#991b1b' : '#065f46';
   return `<div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #edf2f7;background:white;border-radius:4px;margin-bottom:4px">
     <div>
-      <div style="font-weight:600;color:#2c3e50;font-size:0.92rem">${escapeHtml(c.companyName)} <span style="background:${badgeColor};color:${badgeTextColor};padding:2px 6px;border-radius:8px;font-size:0.7rem;font-weight:700">F${step}</span></div>
+      <div style="font-weight:600;color:#2c3e50;font-size:0.92rem">${escapeHtml(c.companyName)} <span style="background:${badgeColor};color:${badgeTextColor};padding:2px 6px;border-radius:8px;font-size:0.7rem;font-weight:700">F${step}</span> <span class="stage stage-${c.stage}" style="font-size:0.7rem">${escapeHtml(c.stage || '')}</span></div>
       <div style="color:#7f8c8d;font-size:0.78rem;margin-top:2px">${escapeHtml(m.title || '')}</div>
       ${c.owner ? `<div style="color:#7f8c8d;font-size:0.72rem;margin-top:2px">👤 ${escapeHtml(c.owner)}</div>` : ''}
     </div>
@@ -3521,7 +3632,7 @@ function renderStaleAlerts() {
     alertBox.classList.remove('collapsed');
   }
 
-  body.innerHTML = stale.map(item => {
+  const renderItem = item => {
     const c = item.customer;
     const meta = [];
     if (c.owner) meta.push(`👤 担当: ${escapeHtml(c.owner)}`);
@@ -3534,6 +3645,15 @@ function renderStaleAlerts() {
         <div class="meta">最終商談: ${item.lastDate} (${item.meetingCount}件目)</div>
       </div>
       <div class="days">${item.daysSinceLast}日経過</div>
+    </div>`;
+  };
+  // 未契約と契約後に分けて表示
+  body.innerHTML = ['pre', 'post'].map(phase => {
+    const items = stale.filter(item => getFollowPhase(item.customer.stage) === phase);
+    if (items.length === 0) return '';
+    return `<div class="stale-group">
+      <div class="stale-group-title phase-${phase}">${phase === 'pre' ? '🌱' : '🤝'} ${FOLLOW_PHASES[phase].label} (${items.length}件)</div>
+      <div class="stale-group-list">${items.map(renderItem).join('')}</div>
     </div>`;
   }).join('');
 }
@@ -4011,33 +4131,24 @@ function saveCustomer() {
     setUserRole(customer.owner, role);
   }
   const isNewCustomer = !editingCustomerId;
-  let stageChangedToRegistered = false;
+  let oldStage = null;
   if (editingCustomerId) {
     const idx = data.customers.findIndex(x => x.id === editingCustomerId);
     if (idx >= 0) {
-      const oldStage = data.customers[idx].stage;
-      if (oldStage !== '本登録開始' && customer.stage === '本登録開始') {
-        stageChangedToRegistered = true;
-      }
+      oldStage = data.customers[idx].stage;
       data.customers[idx] = { ...data.customers[idx], ...customer };
     }
   } else {
     data.customers.push(customer);
-    if (customer.stage === '本登録開始') stageChangedToRegistered = true;
   }
   saveData();
 
-  // Pro有効かつ自動生成ONで、新規顧客 or 本登録開始遷移時にカデンスを生成
-  if (isProEnabled() && isCadenceAutoEnabled()) {
-    if (stageChangedToRegistered) {
-      // 本登録開始に切替 → 既存カデンスを削除して定着フォロー版を生成
-      clearPendingCadenceForCustomer(customer.id);
-      const c = data.customers.find(x => x.id === customer.id);
-      if (c) c.cadenceGenerated = false;
-      generateCadenceForCustomer(customer.id);
-    } else if (isNewCustomer) {
-      generateCadenceForCustomer(customer.id);
-    }
+  // 新規顧客はフォロー予定を生成、既存顧客はステージ変更に合わせて入れ替え
+  if (isNewCustomer) {
+    if (isProEnabled() && isCadenceAutoEnabled()) generateCadenceForCustomer(customer.id);
+  } else if (oldStage !== null) {
+    switchCadenceOnStageChange(customer.id, oldStage, customer.stage);
+    saveData();
   }
 
   refreshUserSelect();
@@ -4060,7 +4171,7 @@ function deleteCustomer(id) {
 function changeStage(id, newStage) {
   const c = data.customers.find(x => x.id === id);
   if (!c) return;
-  const wasNotRegistered = c.stage !== '本登録開始';
+  const oldStage = c.stage;
   c.stage = newStage;
   // ステージに応じて日付を自動設定
   if (newStage === 'トライアル開始' && !c.trialStartDate) {
@@ -4070,12 +4181,8 @@ function changeStage(id, newStage) {
     c.registrationDate = localDateStr(new Date());
   }
   c.updatedAt = nowIso();
-  // 本登録開始に遷移した場合、既存の未来カデンスを削除して定着フォローアップを再生成
-  if (wasNotRegistered && newStage === '本登録開始' && isProEnabled() && isCadenceAutoEnabled()) {
-    clearPendingCadenceForCustomer(id);
-    c.cadenceGenerated = false;
-    generateCadenceForCustomer(id);
-  }
+  // 契約前後が切り替わったら、フォロー予定も入れ替える
+  switchCadenceOnStageChange(id, oldStage, newStage);
   saveData();
   render();
 }
@@ -4586,6 +4693,7 @@ function normalizeCustomer(c) {
     stage: normalizeStage(c.stage),
     trialStartDate: c.trialStartDate || '',
     registrationDate: c.registrationDate || '',
+    ...(c.contractedDate ? { contractedDate: c.contractedDate } : {}),
     billingAmount: c.billingAmount || '',
     billingType: c.billingType || '',
     memo: c.memo || '',
