@@ -655,6 +655,35 @@
   .sales-cards .scard.yearly { border-left-color: #9b59b6; }
   .sales-cards .scard.cumulative { border-left-color: #3498db; }
 
+  /* 月別明細の内訳（件数クリックで会社名を表示） */
+  .breakdown-btn {
+    background: white;
+    border: 1px solid #dcdfe3;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .breakdown-btn.actual { color: #065f46; border-color: #a7d7c5; }
+  .breakdown-btn.planned { color: #1e40af; border-color: #b6c8f0; }
+  .breakdown-btn.forecast { color: #5f6b6d; }
+  .breakdown-btn:hover, .breakdown-btn[aria-expanded="true"] { background: #eef7f3; }
+  .breakdown-btn .arrow { font-size: 0.65rem; margin-left: 5px; }
+  .breakdown-row > td { background: #f8fafc; }
+  .breakdown-title { font-size: 0.8rem; font-weight: 600; color: #5f6b6d; margin-bottom: 6px; }
+  .breakdown-list { list-style: none; margin: 0; padding: 0; max-width: 520px; }
+  .breakdown-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 5px 0;
+    border-bottom: 1px solid #e8ecef;
+    font-size: 0.88rem;
+  }
+  .breakdown-list li:last-child { border-bottom: none; }
+  .breakdown-amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
   /* 月別棒グラフ */
   .month-bars {
     display: grid;
@@ -4917,6 +4946,38 @@ function renderSalesSummary() {
   else if (salesMode === 'yearly') renderSalesYearly(customers);
 }
 
+// 内訳の区分: 実績=今月までの入力値 / 予定=先の月の入力値 / 予測=契約金額からの自動計算
+const SALES_BREAKDOWN_LABELS = { actual: '実績', planned: '予定', forecast: '予測' };
+
+// 月別明細の「内訳」件数ボタン（クリックで会社名の行を開閉）
+function salesBreakdownButton(kind, key, count) {
+  const label = SALES_BREAKDOWN_LABELS[kind];
+  const rowId = `salesDetail-${kind}-${key}`;
+  return `<button type="button" class="breakdown-btn ${kind}" aria-expanded="false" aria-controls="${rowId}" title="クリックで会社名を表示" onclick="toggleSalesBreakdown(this)">${label}${count}<span class="arrow">▼</span></button>`;
+}
+
+// 内訳の会社名一覧（最初は非表示。金額の大きい順）
+function salesBreakdownRow(kind, key, yearLabel, list) {
+  if (!list.length) return '';
+  const label = SALES_BREAKDOWN_LABELS[kind];
+  const items = [...list].sort((a, b) => b.amount - a.amount);
+  return `<tr class="breakdown-row ${kind}" id="salesDetail-${kind}-${key}" style="display:none">
+            <td colspan="5">
+              <div class="breakdown-title">${yearLabel} ${label} ${items.length}件</div>
+              <ul class="breakdown-list">${items.map(i => `<li><span>${escapeHtml(i.name)}</span><span class="breakdown-amt">¥${i.amount.toLocaleString()}</span></li>`).join('')}</ul>
+            </td>
+          </tr>`;
+}
+
+function toggleSalesBreakdown(btn) {
+  const row = document.getElementById(btn.getAttribute('aria-controls'));
+  if (!row) return;
+  const open = row.style.display === 'none';
+  row.style.display = open ? '' : 'none';
+  btn.setAttribute('aria-expanded', String(open));
+  btn.querySelector('.arrow').textContent = open ? '▲' : '▼';
+}
+
 function renderSalesMonthly(fy, customers) {
   const months = getFiscalMonths(fy);
   // 月別売上
@@ -4984,29 +5045,32 @@ function renderSalesMonthly(fy, customers) {
         ${cumulative.map(m => {
           // その月に実績が入力されている顧客数と予測ベースの顧客数を集計
           const key = `${m.year}-${String(m.month).padStart(2, '0')}`;
-          let actualCount = 0, forecastCount = 0;
+          const actualList = [], forecastList = [];
+          const enteredKind = m.isFuture ? 'planned' : 'actual'; // 先の月の入力値は「予定」
           customers.forEach(c => {
             const rev = customerMonthlyRevenue(c, m);
             if (rev <= 0) return;
-            if (c.monthlySales && c.monthlySales[key] !== undefined && c.monthlySales[key] !== '') actualCount++;
-            else forecastCount++;
+            const item = { name: c.companyName || '（会社名なし）', amount: rev };
+            if (c.monthlySales && c.monthlySales[key] !== undefined && c.monthlySales[key] !== '') actualList.push(item);
+            else forecastList.push(item);
           });
           const breakdown = [];
-          if (actualCount) breakdown.push(`<span style="color:#065f46;font-weight:600">実績${actualCount}</span>`);
-          if (forecastCount) breakdown.push(`<span style="color:#7f8c8d">予測${forecastCount}</span>`);
+          if (actualList.length) breakdown.push(salesBreakdownButton(enteredKind, key, actualList.length));
+          if (forecastList.length) breakdown.push(salesBreakdownButton('forecast', key, forecastList.length));
           return `<tr>
             <td>${m.yearLabel} (${m.label})</td>
             <td class="amt">¥${m.revenue.toLocaleString()}</td>
             <td class="amt">¥${m.cumulative.toLocaleString()}</td>
             <td style="font-size:0.82rem">${breakdown.join(' + ') || '—'}</td>
             <td>${m.isFuture ? '<span style="color:#bdc3c7">予測</span>' : m.isCurrent ? '<span style="color:#f59e0b;font-weight:600">今月</span>' : '<span style="color:#27ae60">確定</span>'}</td>
-          </tr>`;
+          </tr>${salesBreakdownRow(enteredKind, key, m.yearLabel, actualList)}${salesBreakdownRow('forecast', key, m.yearLabel, forecastList)}`;
         }).join('')}
         <tr class="total-row"><td>${fy}年度合計</td><td class="amt">¥${total.toLocaleString()}</td><td class="amt">¥${total.toLocaleString()}</td><td colspan="2">—</td></tr>
       </tbody>
     </table></div>
     <div style="margin-top:8px;font-size:0.78rem;color:#7f8c8d">
-      💡 <strong>実績</strong>＝顧客編集画面で入力した月次売上値 / <strong>予測</strong>＝契約金額と支払い形態から自動計算
+      💡 <strong>実績</strong>＝顧客編集画面で入力した月次売上値（今月まで） / <strong>予定</strong>＝先の月に入力した月次売上値 / <strong>予測</strong>＝契約金額と支払い形態から自動計算<br>
+      👆 内訳の「実績」「予定」「予測」の件数をクリックすると、会社名と金額が表示されます（もう一度クリックで閉じます）
     </div>
   `;
   document.getElementById('salesContent').innerHTML = html;
