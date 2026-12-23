@@ -55,6 +55,24 @@
   .card.orange { border-left-color: #e67e22; }
   .card.blue { border-left-color: #3498db; }
   .card.purple { border-left-color: #9b59b6; }
+  .card.clickable { cursor: pointer; transition: box-shadow 0.15s, transform 0.15s; }
+  .card.clickable:hover { box-shadow: 0 4px 14px rgba(0,0,0,0.14); transform: translateY(-1px); }
+  .card.clickable:focus-visible { outline: 3px solid #667eea; outline-offset: 2px; }
+  .card .more { font-size: 0.75rem; color: #5a67d8; margin-top: 8px; font-weight: 600; }
+
+  /* サマリーカードの詳細 */
+  .detail-note { font-size: 0.82rem; color: #64748b; margin-bottom: 12px; line-height: 1.6; }
+  .detail-total { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 12px; margin-bottom: 12px; background: #f4f5fb; border-radius: 8px; font-weight: 700; color: #2c3e50; }
+  .detail-total .num { font-size: 1.25rem; }
+  .detail-group { border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+  .detail-group > summary { cursor: pointer; padding: 10px 12px; background: #f8fafc; font-weight: 600; color: #2c3e50; font-size: 0.92rem; }
+  .detail-list { list-style: none; margin: 0; padding: 0; }
+  .detail-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-top: 1px solid #edf2f7; font-size: 0.9rem; }
+  .detail-list .main { min-width: 0; overflow-wrap: anywhere; }
+  .detail-list .side { flex: 0 0 auto; text-align: right; font-weight: 600; color: #2c3e50; }
+  .detail-list .meta { font-size: 0.78rem; color: #64748b; margin-top: 2px; font-weight: 400; white-space: pre-line; }
+  .detail-link { background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: #4c51bf; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+  .detail-empty { padding: 16px 12px; text-align: center; color: #64748b; font-size: 0.88rem; }
 
   .controls {
     background: white;
@@ -1945,6 +1963,16 @@
 </div>
 
 <!-- ライセンスキーモーダル -->
+<div class="modal-overlay" id="summaryDetailModal">
+  <div class="modal" style="max-width: 700px" role="dialog" aria-modal="true" aria-labelledby="summaryDetailTitle">
+    <h2 id="summaryDetailTitle"></h2>
+    <div id="summaryDetailBody"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" onclick="closeModal('summaryDetailModal')">閉じる</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="licenseModal">
   <div class="modal" style="max-width: 600px">
     <h2>🔐 ライセンス管理</h2>
@@ -3718,96 +3746,178 @@ function isStaleCustomer(c) {
 }
 
 // ========== サマリー表示 ==========
-function renderSummary() {
+// サマリーカードと詳細画面で共通に使う集計（件数と一覧が必ず一致するように1か所で作る）
+function getSummaryData() {
   const period = getPeriodFilter();
   const industryF = document.getElementById('industryFilter').value;
   const stageF = document.getElementById('stageFilter').value;
+  const scoped = data.customers.filter(matchesViewLevel);
 
-  let filteredCustomers = data.customers.filter(c =>
-    matchesViewLevel(c) &&
+  // 重複排除（カードの社数も非重複でカウント）
+  const customers = dedupeCustomers(scoped.filter(c =>
     matchesStageTab(c) &&
     (!industryF || c.industry === industryF) &&
     (!stageF || c.stage === stageF)
-  );
+  ));
+  const byStage = stage => customers.filter(c => c.stage === stage);
+  const listRecords = isCounted => customers.flatMap(c => {
+    const original = data.customers.find(x => x.id === c.id);
+    const ids = getCustomerIdsForCounting(c.id);
+    return data.meetings
+      .filter(m => ids.includes(m.customerId) && isInPeriod(m.date, period) && isCounted(m, original))
+      .map(m => ({ meeting: m, customer: c }));
+  }).sort((a, b) => (b.meeting.date || '').localeCompare(a.meeting.date || ''));
 
-  // 重複排除（カードの社数も非重複でカウント）
-  filteredCustomers = dedupeCustomers(filteredCustomers);
-
-  const totalMeetings = filteredCustomers.reduce((sum, c) => sum + countMeetings(c.id, period), 0);
-  const totalSupport = filteredCustomers.reduce((sum, c) => sum + countSupportMeetings(c.id, period), 0);
-  const contracted = filteredCustomers.filter(c => c.stage === '成約' || c.stage === '本登録開始').length;
-  const trial = filteredCustomers.filter(c => c.stage === 'トライアル開始').length;
-  const lost = filteredCustomers.filter(c => c.stage === '失注').length;
-  const ended = filteredCustomers.filter(c => c.stage === '契約終了').length;
-  const supportCustomers = filteredCustomers.filter(c => c.stage === '本登録開始').length;
-
-  // 期間内の売上計算
-  let monthlyRev = 0, yearlyRev = 0;
-  filteredCustomers.forEach(c => {
-    if ((c.stage === '成約' || c.stage === '本登録開始') && c.billingAmount) {
-      if (c.billingType === 'monthly') monthlyRev += Number(c.billingAmount);
-      if (c.billingType === 'yearly') yearlyRev += Number(c.billingAmount);
-    }
+  // 売上は「売上集計」と同じ計算。タブ・業種・ステージの絞り込みには左右されない
+  const salesCustomers = dedupeCustomers(scoped);
+  const salesMonths = getSummarySalesMonths(period).map(mi => {
+    const items = listMonthlySales(salesCustomers, mi);
+    return { ...mi, items, total: items.reduce((sum, i) => sum + i.amount, 0) };
   });
 
-  const periodLabel = currentView === 'monthly'
-    ? (period ? period.value + 'の' : '')
-    : (period ? period.value + '年の' : '');
-
-  // 集約スコープ別の件数：個人/チーム/課/部
+  // 集約スコープ別の顧客：個人/チーム/課/部
   const meta = getCurrentUserMeta();
-  const scopeCounts = {
-    '個人': data.customers.filter(c => currentUser && (c.owner || '') === currentUser).length,
-    'チーム': data.customers.filter(c => meta.team && (c.team || '') === meta.team).length,
-    '課長': data.customers.filter(c => meta.section && (c.section || '') === meta.section).length,
-    '部長': data.customers.filter(c => meta.department && (c.department || '') === meta.department).length,
-  };
-  const levelCardLabel = '組織集約件数';
-  const levelCardValue = `個:${scopeCounts['個人']} / 団:${scopeCounts['チーム']} / 課:${scopeCounts['課長']} / 部:${scopeCounts['部長']}`;
+  const scopes = [
+    { short: '個', label: '個人', name: currentUser, field: 'owner' },
+    { short: '団', label: 'チーム', name: meta.team, field: 'team' },
+    { short: '課', label: '課', name: meta.section, field: 'section' },
+    { short: '部', label: '部', name: meta.department, field: 'department' },
+  ].map(sc => ({ ...sc, customers: sc.name ? data.customers.filter(c => (c[sc.field] || '') === sc.name) : [] }));
 
-  const container = document.getElementById('summaryCards');
-  container.innerHTML = `
-    <div class="card blue">
-      <div class="label">${periodLabel}商談件数</div>
-      <div class="value">${totalMeetings}</div>
-      <div class="sub">全${data.meetings.length}件中</div>
-    </div>
-    <div class="card" style="border-left-color:#9b59b6">
-      <div class="label">${periodLabel}サポート件数</div>
-      <div class="value" style="color:#9b59b6">${totalSupport}</div>
-      <div class="sub">本登録後・${supportCustomers}社サポート中</div>
-    </div>
-    <div class="card">
-      <div class="label">表示中の顧客数</div>
-      <div class="value">${filteredCustomers.length}</div>
-      <div class="sub">全${data.customers.length}社中</div>
-    </div>
-    <div class="card orange">
-      <div class="label">トライアル中</div>
-      <div class="value">${trial}</div>
-      <div class="sub">社</div>
-    </div>
-    <div class="card green">
-      <div class="label">成約・本登録</div>
-      <div class="value">${contracted}</div>
-      <div class="sub">社（成約${filteredCustomers.filter(c=>c.stage==='成約').length}+本登録${filteredCustomers.filter(c=>c.stage==='本登録開始').length}）</div>
-    </div>
-    <div class="card" style="border-left-color:#e74c3c">
-      <div class="label">失注 / 契約終了</div>
-      <div class="value">${lost} / ${ended}</div>
-      <div class="sub">失注 / 終了 社</div>
-    </div>
-    <div class="card purple">
-      <div class="label">月次売上</div>
-      <div class="value">¥${monthlyRev.toLocaleString()}</div>
-      <div class="sub">月払い合計</div>
-    </div>
-    <div class="card" style="border-left-color:#f39c12">
-      <div class="label">${levelCardLabel}</div>
-      <div class="value" style="font-size:${currentViewLevel === '個人' ? '0.95rem' : '1.8rem'}">${levelCardValue}</div>
-      <div class="sub">承認フロー状況</div>
-    </div>
-  `;
+  const filters = [];
+  if (STAGE_TAB_MAP[currentStageTab]) filters.push(`「${currentStageTab === '終了' ? '契約終了' : currentStageTab}」タブ`);
+  if (industryF) filters.push(`業種「${industryF}」`);
+  if (stageF) filters.push(`ステージ「${stageF}」`);
+
+  return {
+    periodLabel: !period ? '' : period.type === 'month' ? `${period.value}の` : `${period.value}年の`,
+    customers, filters, scopes, salesMonths,
+    salesTotal: salesMonths.reduce((sum, m) => sum + m.total, 0),
+    meetings: listRecords(isCountedAsMeeting),
+    supports: listRecords(isCountedAsSupport),
+    trial: byStage('トライアル開始'),
+    won: byStage('成約'),
+    registered: byStage('本登録開始'),
+    lost: byStage('失注'),
+    ended: byStage('契約終了'),
+  };
+}
+
+// 売上カードの対象月：月表示なら選択中の月、年表示ならその年の1〜12月（未選択なら今月）
+function getSummarySalesMonths(period) {
+  const value = period ? period.value : localDateStr(new Date()).slice(0, 7);
+  const [year, month] = value.split('-').map(Number);
+  const months = month ? [month] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const now = new Date();
+  return months.map(m => ({ year, month: m, isFuture: new Date(year, m - 1, 1) > now }));
+}
+
+function renderSummary() {
+  const d = getSummaryData();
+  const isMonth = d.salesMonths.length === 1;
+  const salesCompanies = new Set(d.salesMonths.flatMap(m => m.items.map(i => i.id))).size;
+  const card = (kind, cls, style, label, value, sub, valueStyle) => `
+    <div class="card clickable ${cls}" style="${style}" role="button" tabindex="0" aria-haspopup="dialog"
+      onclick="openSummaryDetail('${kind}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSummaryDetail('${kind}')}">
+      <div class="label">${label}</div>
+      <div class="value" style="${valueStyle || ''}">${value}</div>
+      <div class="sub">${sub}</div>
+      <div class="more">詳細を見る ›</div>
+    </div>`;
+
+  document.getElementById('summaryCards').innerHTML = [
+    card('meetings', 'blue', '', `${d.periodLabel}商談件数`, d.meetings.length, `全${data.meetings.length}件中`),
+    card('supports', '', 'border-left-color:#9b59b6', `${d.periodLabel}サポート件数`, d.supports.length, `本登録後・${d.registered.length}社サポート中`, 'color:#9b59b6'),
+    card('customers', '', '', '表示中の顧客数', d.customers.length, `全${data.customers.length}社中`),
+    card('trial', 'orange', '', 'トライアル中', d.trial.length, '社'),
+    card('contracted', 'green', '', '成約・本登録', d.won.length + d.registered.length, `社（成約${d.won.length}+本登録${d.registered.length}）`),
+    card('lost', '', 'border-left-color:#e74c3c', '失注 / 契約終了', `${d.lost.length} / ${d.ended.length}`, '失注 / 終了 社'),
+    card('sales', 'purple', '', `${d.periodLabel}${isMonth ? '月次売上' : '売上'}`, `¥${d.salesTotal.toLocaleString()}`, `${salesCompanies}社の合計（売上集計と同じ）`),
+    card('scopes', '', 'border-left-color:#f39c12', '組織集約件数', d.scopes.map(sc => `${sc.short}:${sc.customers.length}`).join(' / '), '承認フロー状況', `font-size:${currentViewLevel === '個人' ? '0.95rem' : '1.8rem'}`),
+  ].join('');
+}
+
+// ========== サマリーカードの詳細 ==========
+function openSummaryDetail(kind) {
+  const d = getSummaryData();
+  const note = text => `<div class="detail-note">${text}</div>`;
+  const filterNote = note(d.filters.length
+    ? `${escapeHtml(d.filters.join('・'))}で絞り込み中の${d.customers.length}社が対象です。全体を見るには絞り込みを外してください。`
+    : `表示中の${d.customers.length}社が対象です。`);
+  const total = (label, value) => `<div class="detail-total"><span>${label}</span><span class="num">${value}</span></div>`;
+  const group = (label, content, open) => `<details class="detail-group" ${open ? 'open' : ''}><summary>${label}</summary>${content}</details>`;
+  const recordNote = tag => note(`メモに【${tag}】と会社名が入った記録だけを数えています。`);
+  const stageGroup = (label, list, info) => group(`${label} ${list.length}社`, detailCustomerList(list, info), true);
+
+  const views = {
+    meetings: () => [`${d.periodLabel}商談件数`, filterNote + recordNote('M') + total('商談', `${d.meetings.length}件`) + detailRecordList(d.meetings)],
+    supports: () => [`${d.periodLabel}サポート件数`, filterNote + recordNote('S') + total('サポート', `${d.supports.length}件`) + detailRecordList(d.supports)],
+    customers: () => ['表示中の顧客', filterNote + detailCustomerList(d.customers, c => c.stage)],
+    trial: () => ['トライアル中の顧客', filterNote + detailCustomerList(d.trial, detailTrialInfo)],
+    contracted: () => ['成約・本登録の顧客', filterNote + stageGroup('成約', d.won, detailContractInfo) + stageGroup('本登録', d.registered, detailContractInfo)],
+    lost: () => ['失注 / 契約終了の顧客', filterNote + stageGroup('失注', d.lost) + stageGroup('契約終了', d.ended, detailContractInfo)],
+    sales: () => {
+      const single = d.salesMonths.length === 1;
+      const intro = note('「売上集計」と同じ計算です。タブや業種などの絞り込みに関係なく、表示スコープ内のすべての顧客が対象です。<br>実績＝今月までの入力値 / 予定＝先の月の入力値 / 予測＝契約金額からの自動計算');
+      const body = single
+        ? detailSalesList(d.salesMonths[0].items)
+        : d.salesMonths.map(m => group(`${m.month}月　¥${m.total.toLocaleString()}（${m.items.length}社）`, detailSalesList(m.items), false)).join('');
+      return [`${d.periodLabel}${single ? '月次売上' : '売上'}`, intro + total('合計', `¥${d.salesTotal.toLocaleString()}`) + body];
+    },
+    scopes: () => ['組織集約件数', note('現在のユーザーの所属ごとの登録件数です。絞り込みや重複の非表示は反映されません。')
+      + d.scopes.map(sc => group(`${sc.label}（${escapeHtml(sc.name || '未設定')}） ${sc.customers.length}件`, detailCustomerList(sc.customers, c => c.stage), false)).join('')],
+  };
+  const [title, body] = views[kind]();
+  document.getElementById('summaryDetailTitle').textContent = title;
+  document.getElementById('summaryDetailBody').innerHTML = body;
+  const overlay = document.getElementById('summaryDetailModal');
+  overlay.classList.add('active');
+  overlay.querySelector('.modal').scrollTop = 0;
+}
+
+function detailCustomerLink(id, name) {
+  return `<button type="button" class="detail-link" title="顧客の編集画面を開く" data-id="${escapeHtml(id)}" onclick="openCustomerFromDetail(this.dataset.id)">${escapeHtml(name || '（会社名なし）')}</button>`;
+}
+
+function openCustomerFromDetail(id) {
+  closeModal('summaryDetailModal');
+  editCustomer(id);
+}
+
+function detailList(rows, emptyText) {
+  if (!rows.length) return `<div class="detail-empty">${emptyText}</div>`;
+  return `<ul class="detail-list">${rows.join('')}</ul>`;
+}
+
+function detailCustomerList(list, info) {
+  return detailList(list.map(c => `<li>
+      <div class="main">${detailCustomerLink(c.id, c.companyName)}<div class="meta">${escapeHtml(['担当: ' + (c.owner || '未設定'), c.industry].filter(Boolean).join(' / '))}</div></div>
+      <div class="side">${info ? escapeHtml(info(c)) : ''}</div>
+    </li>`), '該当する顧客はありません');
+}
+
+function detailRecordList(records) {
+  return detailList(records.map(({ meeting: m, customer: c }) => `<li>
+      <div class="main">${detailCustomerLink(c.id, c.companyName)}<div class="meta">${escapeHtml(m.note || '')}</div></div>
+      <div class="side">${escapeHtml(m.date || '')}<div class="meta">${escapeHtml(m.time || '')}</div></div>
+    </li>`), '該当する記録はありません');
+}
+
+function detailSalesList(items) {
+  return detailList([...items].sort((a, b) => b.amount - a.amount).map(i => `<li>
+      <div class="main">${detailCustomerLink(i.id, i.name)}</div>
+      <div class="side">¥${i.amount.toLocaleString()}<div class="meta">${SALES_BREAKDOWN_LABELS[i.kind]}</div></div>
+    </li>`), '売上はありません');
+}
+
+function detailTrialInfo(c) {
+  return c.trialStartDate ? `${c.trialStartDate} 開始（${daysSince(c.trialStartDate)}日目）` : '開始日 未入力';
+}
+
+function detailContractInfo(c) {
+  if (!c.billingAmount) return '金額 未入力';
+  const type = { monthly: '（月払い）', yearly: '（年払い）' }[c.billingType] || '';
+  return `¥${Number(c.billingAmount).toLocaleString()}${type}`;
 }
 
 // ========== テーブル表示 ==========
@@ -5057,6 +5167,21 @@ function renderSalesSummary() {
 // 内訳の区分: 実績=今月までの入力値 / 予定=先の月の入力値 / 予測=契約金額からの自動計算
 const SALES_BREAKDOWN_LABELS = { actual: '実績', planned: '予定', forecast: '予測' };
 
+// 指定月に売上がある顧客の一覧（会社名・金額・区分）
+function listMonthlySales(customers, monthInfo) {
+  const key = `${monthInfo.year}-${String(monthInfo.month).padStart(2, '0')}`;
+  return customers.map(c => {
+    const entered = c.monthlySales ? c.monthlySales[key] : undefined;
+    const isEntered = entered !== undefined && entered !== null && entered !== '';
+    return {
+      id: c.id,
+      name: c.companyName || '（会社名なし）',
+      amount: customerMonthlyRevenue(c, monthInfo),
+      kind: !isEntered ? 'forecast' : monthInfo.isFuture ? 'planned' : 'actual',
+    };
+  }).filter(i => i.amount > 0);
+}
+
 // 月別明細の「内訳」件数ボタン（クリックで会社名の行を開閉）
 function salesBreakdownButton(kind, key, count) {
   const label = SALES_BREAKDOWN_LABELS[kind];
@@ -5153,15 +5278,10 @@ function renderSalesMonthly(fy, customers) {
         ${cumulative.map(m => {
           // その月に実績が入力されている顧客数と予測ベースの顧客数を集計
           const key = `${m.year}-${String(m.month).padStart(2, '0')}`;
-          const actualList = [], forecastList = [];
           const enteredKind = m.isFuture ? 'planned' : 'actual'; // 先の月の入力値は「予定」
-          customers.forEach(c => {
-            const rev = customerMonthlyRevenue(c, m);
-            if (rev <= 0) return;
-            const item = { name: c.companyName || '（会社名なし）', amount: rev };
-            if (c.monthlySales && c.monthlySales[key] !== undefined && c.monthlySales[key] !== '') actualList.push(item);
-            else forecastList.push(item);
-          });
+          const items = listMonthlySales(customers, m);
+          const actualList = items.filter(i => i.kind === enteredKind);
+          const forecastList = items.filter(i => i.kind === 'forecast');
           const breakdown = [];
           if (actualList.length) breakdown.push(salesBreakdownButton(enteredKind, key, actualList.length));
           if (forecastList.length) breakdown.push(salesBreakdownButton('forecast', key, forecastList.length));
