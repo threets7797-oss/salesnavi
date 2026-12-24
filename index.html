@@ -778,6 +778,19 @@
   .sales-table td.amt { text-align: right; font-weight: 600; color: #27ae60; font-family: monospace; }
   .sales-table tr.total-row td { background: #f0f9ff; font-weight: 700; font-size: 1rem; border-top: 2px solid #3498db; }
 
+  .lead-badge { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 8px; background: #eef2ff; color: #3730a3; font-size: 0.72rem; font-weight: 600; }
+  .lead-badge.unset { background: #f1f5f9; color: #64748b; font-weight: 500; }
+  .lead-chart { display: grid; grid-template-columns: minmax(110px, 200px) 1fr minmax(90px, auto); gap: 8px 12px; align-items: center; margin-bottom: 8px; font-size: 0.88rem; }
+  .lead-chart .lead-track { background: #f1f5f9; border-radius: 4px; height: 20px; }
+  .lead-chart .lead-fill { background: #2563eb; border-radius: 4px; height: 100%; }
+  .lead-chart .lead-fill.unset { background: #94a3b8; }
+  .lead-chart .lead-num { text-align: right; font-variant-numeric: tabular-nums; }
+  .lead-edit-row { display: grid; grid-template-columns: 1.3fr 1.2fr 1.2fr; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #edf2f7; font-size: 0.88rem; }
+  .lead-edit-row select, .lead-edit-row input { width: 100%; padding: 6px 8px; border: 1px solid #dcdfe3; border-radius: 6px; font-size: 0.85rem; }
+  .lead-edit-row.changed { background: #fffbeb; }
+  .lead-paste { padding: 10px 12px; }
+  @media (max-width: 640px) { .lead-edit-row { grid-template-columns: 1fr; } }
+
   .sales-mode-tabs {
     display: flex;
     gap: 4px;
@@ -1437,6 +1450,11 @@
         <option value="契約終了">契約終了</option>
       </select>
     </label>
+    <label>
+      流入元フィルター：
+      <select id="leadSourceFilter" onchange="render()"></select>
+    </label>
+    <button class="btn small secondary" onclick="openLeadSourceModal()">🧭 流入元をまとめて設定</button>
     <label class="mobile-hide" style="display:flex;align-items:center;gap:6px;cursor:pointer;background:#fff8e7;padding:6px 10px;border-radius:6px;border:1px solid #f59e0b">
       <input type="checkbox" id="dedupeToggle" checked onchange="toggleDedupe()">
       <span style="font-weight:600;color:#92400e">🔁 同名+同担当者の重複を非表示</span>
@@ -1488,6 +1506,7 @@
         <button id="salesModeMonthly" class="active" onclick="switchSalesMode('monthly')">月別累計</button>
         <button id="salesModeCustomer" onclick="switchSalesMode('customer')">顧客別</button>
         <button id="salesModeYearly" onclick="switchSalesMode('yearly')">複数年比較</button>
+        <button id="salesModeSource" onclick="switchSalesMode('source')">流入元別</button>
       </div>
     </div>
     <div id="salesContent"></div>
@@ -1532,6 +1551,16 @@
         <label>業種 *</label>
         <input type="text" id="industry" list="industryList" placeholder="例：IT、製造業、小売" required>
         <datalist id="industryList"></datalist>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>流入元（どこから来たか）</label>
+        <select id="leadSource"></select>
+      </div>
+      <div class="form-group">
+        <label>流入元の詳細</label>
+        <input type="text" id="leadSourceDetail" placeholder="例：DXPO大阪、紹介者の会社名">
       </div>
     </div>
     <div class="form-row">
@@ -1672,6 +1701,27 @@
     <div class="modal-actions">
       <button class="btn secondary" onclick="closeModal('duplicateModal')">閉じる</button>
       <button class="btn danger" id="duplicateRunBtn" onclick="cleanupSelectedDuplicates()">チェックした重複を整理</button>
+    </div>
+  </div>
+</div>
+
+<!-- 流入元の一括設定モーダル -->
+<div class="modal-overlay" id="leadSourceModal">
+  <div class="modal" style="max-width: 860px" role="dialog" aria-modal="true" aria-labelledby="leadSourceModalTitle">
+    <h2 id="leadSourceModalTitle">🧭 流入元をまとめて設定</h2>
+    <details class="detail-group">
+      <summary>損益計算書から貼り付ける</summary>
+      <div class="lead-paste">
+      <div class="detail-note">損益計算書の「流入元分析」シートで「取引先・流入元・詳細」の3列をコピーし、下の欄に貼り付けて「反映」を押してください。会社名が一致した行だけが下の一覧に入ります。「保存」を押すまで登録は変わりません。</div>
+      <textarea id="leadSourcePaste" rows="4" style="width:100%" aria-label="損益計算書からの貼り付け欄"></textarea>
+      <button class="btn small" onclick="applyLeadSourcePaste()">反映</button>
+      <div id="leadSourcePasteResult" class="detail-note" role="status"></div>
+      </div>
+    </details>
+    <div id="leadSourceRows"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" onclick="closeModal('leadSourceModal')">キャンセル</button>
+      <button class="btn" onclick="saveLeadSources()">保存</button>
     </div>
   </div>
 </div>
@@ -2297,6 +2347,8 @@ function loadData() {
         if (c.section === undefined) c.section = '';
         if (c.department === undefined) c.department = '';
         if (!c.updatedAt) c.updatedAt = c.createdAt || nowIso;
+        if (c.leadSource === undefined) c.leadSource = ''; // 流入元。空欄は「未確認」
+        if (c.leadSourceDetail === undefined) c.leadSourceDetail = '';
         if (!c.monthlySales || typeof c.monthlySales !== 'object') c.monthlySales = {}; // { "2026-08": 50000, ... }
         if (c.billingDay === undefined) c.billingDay = ''; // 請求日(1-31)、空なら本登録日の日を使う
         if (c.yearlyBillingTiming === undefined) c.yearlyBillingTiming = 'same'; // 年払いの請求タイミング: 'same'(本登録月と同日)/'prev_month_1st'(前月1日)/'prev_month_last'(前月末日)
@@ -2436,7 +2488,7 @@ function init() {
   const savedThr = localStorage.getItem(STALE_THRESHOLD_KEY);
   if (stEl && savedThr) stEl.value = savedThr;
   // 売上モードタブ復元
-  ['monthly','customer','yearly'].forEach(m => {
+  ['monthly','customer','yearly','source'].forEach(m => {
     const el = document.getElementById('salesMode' + m.charAt(0).toUpperCase() + m.slice(1));
     if (el) el.classList.toggle('active', m === salesMode);
   });
@@ -3055,9 +3107,9 @@ function scoreCustomer(c) {
   return stageScore * 1000 + meetingCount;
 }
 
-// 比較用に、全角・半角、改行、余分な空白の違いをそろえる
+// 比較用に、全角・半角、改行、余分な空白、目に見えない文字の違いをそろえる
 function normText(s) {
-  return String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  return String(s ?? '').normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').trim();
 }
 function normTime(s) {
   const v = normText(s);
@@ -3101,8 +3153,8 @@ function findDuplicateRecordGroups() {
   const result = [];
   groups.forEach(list => {
     if (list.length < 2) return;
-    // メモが同じでも件名が違うものは別の記録として扱う
-    const titleOf = m => normText(m.title) || (normText(m.note) ? '' : normText(m.memo));
+    // 時刻とメモの両方が入っていて同じなら同じ記録。どちらかが空欄のときは、件名が違えば別の記録として扱う
+    const titleOf = m => normTime(m.time) && normText(m.note) ? '' : normText(m.title) || (normText(m.note) ? '' : normText(m.memo));
     const titles = [...new Set(list.map(titleOf).filter(Boolean))];
     const parts = titles.length < 2 ? [list]
       : titles.map((t, i) => list.filter(m => titleOf(m) === t || (i === 0 && !titleOf(m))));
@@ -3215,6 +3267,10 @@ function mergeCustomerGroup([primary, ...dups]) {
     ['contactName','contactInfo','trialStartDate','registrationDate','contractedDate','billingAmount','billingType','memo','team','section','department','industry','cadenceGenerated'].forEach(f => {
       if (!primary[f] && d[f]) primary[f] = d[f];
     });
+    if (!primary.leadSource && d.leadSource) {
+      primary.leadSource = d.leadSource;
+      primary.leadSourceDetail = d.leadSourceDetail || '';
+    }
     if (!primary.billingDay && d.billingDay) primary.billingDay = d.billingDay;
     if ((primary.yearlyBillingTiming || 'same') === 'same' && d.yearlyBillingTiming) primary.yearlyBillingTiming = d.yearlyBillingTiming;
     primary.monthlySales = { ...(d.monthlySales || {}), ...(primary.monthlySales || {}) };
@@ -4180,13 +4236,15 @@ function getSummaryData() {
   const period = getPeriodFilter();
   const industryF = document.getElementById('industryFilter').value;
   const stageF = document.getElementById('stageFilter').value;
+  const leadF = document.getElementById('leadSourceFilter').value;
   const scoped = data.customers.filter(matchesViewLevel);
 
   // 重複排除（カードの社数も非重複でカウント）
   const customers = dedupeCustomers(scoped.filter(c =>
     matchesStageTab(c) &&
     (!industryF || c.industry === industryF) &&
-    (!stageF || c.stage === stageF)
+    (!stageF || c.stage === stageF) &&
+    (!leadF || leadSourceLabel(c) === leadF)
   ));
   const byStage = stage => customers.filter(c => c.stage === stage);
   const listRecords = isCounted => customers.flatMap(c => {
@@ -4217,6 +4275,7 @@ function getSummaryData() {
   if (STAGE_TAB_MAP[currentStageTab]) filters.push(`「${currentStageTab === '終了' ? '契約終了' : currentStageTab}」タブ`);
   if (industryF) filters.push(`業種「${industryF}」`);
   if (stageF) filters.push(`ステージ「${stageF}」`);
+  if (leadF) filters.push(`流入元「${leadF}」`);
 
   return {
     periodLabel: !period ? '' : period.type === 'month' ? `${period.value}の` : `${period.value}年の`,
@@ -4326,7 +4385,13 @@ function detailCustomerList(list, info) {
 }
 
 function detailRecordList(records) {
-  return detailList(records.map(({ meeting: m, customer: c }) => `<li>
+  const shown = new Set(records.map(r => r.meeting.id));
+  const extra = findDuplicateRecordGroups().reduce((n, g) => n + Math.max(0, g.items.filter(m => shown.has(m.id)).length - 1), 0);
+  const notice = extra === 0 ? '' : `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px;margin-bottom:10px;background:#fff8e7;border:1px solid #f59e0b;border-radius:6px;font-size:0.85rem;color:#92400e">
+      <span>⚠️ 同じ内容の記録が ${extra}件 重複しています</span>
+      <button class="btn small secondary" onclick="closeModal('summaryDetailModal'); openDuplicateModal()">🧹 重複を整理</button>
+    </div>`;
+  return notice + detailList(records.map(({ meeting: m, customer: c }) => `<li>
       <div class="main">${detailCustomerLink(c.id, c.companyName)}<div class="meta">${escapeHtml(m.note || '')}</div></div>
       <div class="side">${escapeHtml(m.date || '')}<div class="meta">${escapeHtml(m.time || '')}</div></div>
     </li>`), '該当する記録はありません');
@@ -4356,8 +4421,9 @@ function render() {
   renderCadenceBanner();
   renderFollowLogs();
   renderStaleAlerts();
-  renderSummary();
   renderIndustryFilter();
+  renderLeadSourceFilter();
+  renderSummary();
   renderCustomerTable();
 }
 
@@ -4373,16 +4439,139 @@ function renderIndustryFilter() {
   datalist.innerHTML = industries.map(i => `<option value="${escapeHtml(i)}">`).join('');
 }
 
+// ========== 流入元（どこから来た顧客か） ==========
+// 損益計算書の「流入元分析」シートと同じ区分。変えるときは両方をそろえる
+const LEAD_SOURCES = ['サイト・LP', 'SNS', 'メルマガ', 'Web広告', '展示会・商談会', '講演・セミナー', '紹介（パートナー・代理店）', '紹介（個人・既存顧客）', '公募', '電話・訪問営業', 'その他'];
+const LEAD_SOURCE_UNSET = '未確認';
+
+// 取り込んだ値を区分にそろえる。区分にない値はそのまま残し、「未確認」は空欄として扱う
+function normalizeLeadSource(value) {
+  const v = normText(value);
+  if (!v || v === LEAD_SOURCE_UNSET) return '';
+  return LEAD_SOURCES.find(s => normText(s) === v) || String(value).trim();
+}
+
+function leadSourceLabel(c) {
+  return c.leadSource || LEAD_SOURCE_UNSET;
+}
+
+// 区分の並び順。区分にない値は後ろ、「未確認」は最後
+function listLeadSources() {
+  const extra = [...new Set(data.customers.map(c => c.leadSource).filter(s => s && !LEAD_SOURCES.includes(s)))].sort();
+  return [...LEAD_SOURCES, ...extra, LEAD_SOURCE_UNSET];
+}
+
+function setLeadSourceOptions(select, value) {
+  select.innerHTML = listLeadSources().map(s =>
+    `<option value="${s === LEAD_SOURCE_UNSET ? '' : escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+  select.value = value || '';
+}
+
+function leadSourceBadge(c) {
+  const detail = c.leadSourceDetail ? `：${c.leadSourceDetail}` : '';
+  return `<br><span class="lead-badge ${c.leadSource ? '' : 'unset'}">流入元 ${escapeHtml(leadSourceLabel(c) + detail)}</span>`;
+}
+
+function renderLeadSourceFilter() {
+  const select = document.getElementById('leadSourceFilter');
+  const current = select.value;
+  const used = new Set(data.customers.map(leadSourceLabel));
+  select.innerHTML = '<option value="">すべて</option>' + listLeadSources().filter(s => used.has(s) || s === current)
+    .map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+  select.value = current;
+}
+
+// ----- 一括設定 -----
+function openLeadSourceModal() {
+  document.getElementById('leadSourcePaste').value = '';
+  document.getElementById('leadSourcePasteResult').textContent = '';
+  const customers = dedupeCustomers(data.customers.filter(matchesViewLevel))
+    .sort((a, b) => Number(!!a.leadSource) - Number(!!b.leadSource) || (a.companyName || '').localeCompare(b.companyName || '', 'ja'));
+  const box = document.getElementById('leadSourceRows');
+  box.innerHTML = customers.length ? customers.map(c => `<div class="lead-edit-row" data-id="${escapeHtml(c.id)}">
+      <strong>${escapeHtml(c.companyName)}</strong>
+      <select aria-label="${escapeHtml(c.companyName)}の流入元" onchange="markLeadSourceRow(this)"></select>
+      <input type="text" aria-label="${escapeHtml(c.companyName)}の流入元の詳細" placeholder="詳細（任意）" oninput="markLeadSourceRow(this)">
+    </div>`).join('') : '<div class="detail-empty">表示スコープ内に顧客がありません</div>';
+  box.querySelectorAll('.lead-edit-row').forEach(row => {
+    const c = data.customers.find(x => x.id === row.dataset.id);
+    setLeadSourceOptions(row.querySelector('select'), c.leadSource);
+    row.querySelector('input').value = c.leadSourceDetail || '';
+  });
+  document.getElementById('leadSourceModal').classList.add('active');
+}
+
+function markLeadSourceRow(el) {
+  el.closest('.lead-edit-row').classList.add('changed');
+}
+
+// 会社名の一致：完全一致（担当者違いの登録が複数あればすべて）を優先し、なければ「下平電機」と「下平電機製作所」のような前方一致が1社だけのときに採用
+function findLeadSourceRows(name, rows) {
+  const flat = s => companyKey(s).replace(/\s/g, '');
+  const key = flat(name);
+  if (!key) return [];
+  const exact = rows.filter(r => r.key === key);
+  if (exact.length) return exact;
+  if (key.length < 3) return [];
+  const near = rows.filter(r => r.key.length >= 3 && (r.key.startsWith(key) || key.startsWith(r.key)));
+  return near.length === 1 ? near : [];
+}
+
+function applyLeadSourcePaste() {
+  const rows = [...document.querySelectorAll('#leadSourceRows .lead-edit-row')].map(el => {
+    const c = data.customers.find(x => x.id === el.dataset.id);
+    return { el, key: companyKey(c.companyName).replace(/\s/g, '') };
+  });
+  const missing = [], unknown = [];
+  let applied = 0;
+  document.getElementById('leadSourcePaste').value.split(/\r?\n/).forEach(line => {
+    const [name, source, detail] = line.split('\t').map(s => (s || '').trim());
+    const value = normalizeLeadSource(source);
+    if (!name || name === '取引先' || !value) return; // 見出しと未確認の行は反映しない
+    if (!listLeadSources().includes(value)) { unknown.push(`${name}（${value}）`); return; }
+    const matched = findLeadSourceRows(name, rows);
+    if (!matched.length) { missing.push(name); return; }
+    matched.forEach(({ el }) => {
+      el.querySelector('select').value = value;
+      el.querySelector('input').value = detail || '';
+      el.classList.add('changed');
+    });
+    applied++;
+  });
+  document.getElementById('leadSourcePasteResult').textContent = [
+    `${applied}社に反映しました。内容を確認して「保存」を押してください。`,
+    missing.length ? `会社名が見つからない: ${missing.join('、')}` : '',
+    unknown.length ? `流入元の区分が違う: ${unknown.join('、')}` : '',
+  ].filter(Boolean).join(' ／ ');
+}
+
+function saveLeadSources() {
+  document.querySelectorAll('#leadSourceRows .lead-edit-row.changed').forEach(row => {
+    const c = data.customers.find(x => x.id === row.dataset.id);
+    if (!c) return;
+    const leadSource = row.querySelector('select').value;
+    const leadSourceDetail = row.querySelector('input').value.trim();
+    if ((c.leadSource || '') === leadSource && (c.leadSourceDetail || '') === leadSourceDetail) return;
+    Object.assign(c, { leadSource, leadSourceDetail, updatedAt: nowIso() });
+  });
+  saveData();
+  closeModal('leadSourceModal');
+  render();
+  if (displayMode === 'sales') renderSalesSummary();
+}
+
 function renderCustomerTable() {
   const period = getPeriodFilter();
   const industryF = document.getElementById('industryFilter').value;
   const stageF = document.getElementById('stageFilter').value;
+  const leadF = document.getElementById('leadSourceFilter').value;
 
   let filteredCustomers = data.customers.filter(c =>
     matchesViewLevel(c) &&
     matchesStageTab(c) &&
     (!industryF || c.industry === industryF) &&
-    (!stageF || c.stage === stageF)
+    (!stageF || c.stage === stageF) &&
+    (!leadF || leadSourceLabel(c) === leadF)
   );
 
   // 重複排除
@@ -4478,6 +4667,7 @@ function renderCustomerRow(c, period) {
       <td>
         <strong>${escapeHtml(c.companyName)}</strong>${staleBadge}
         ${c.contactName ? `<br><small style="color:#7f8c8d">先方: ${escapeHtml(c.contactName)}</small>` : ''}
+        ${leadSourceBadge(c)}
         ${dupBadge}
       </td>
       <td data-label="担当/組織" style="font-size:0.85rem">${orgHtml}</td>
@@ -4517,6 +4707,8 @@ function openCustomerModal(customerId) {
     title.textContent = '顧客を編集';
     document.getElementById('companyName').value = c.companyName || '';
     document.getElementById('industry').value = c.industry || '';
+    setLeadSourceOptions(document.getElementById('leadSource'), c.leadSource);
+    document.getElementById('leadSourceDetail').value = c.leadSourceDetail || '';
     document.getElementById('contactName').value = c.contactName || '';
     document.getElementById('contactInfo').value = c.contactInfo || '';
     document.getElementById('stage').value = c.stage || '商談のみ';
@@ -4538,6 +4730,7 @@ function openCustomerModal(customerId) {
     document.querySelectorAll('#customerModal input, #customerModal textarea').forEach(el => el.value = '');
     document.getElementById('stage').value = '商談のみ';
     document.getElementById('billingType').value = '';
+    setLeadSourceOptions(document.getElementById('leadSource'), '');
     document.getElementById('ownerRoleField').value = '個人';
     // 新規時：現在のユーザーがいればデフォルトで担当者・チーム/課/部をプリセット
     if (currentUser) {
@@ -4648,6 +4841,8 @@ function saveCustomer() {
     id: editingCustomerId || uid(),
     companyName: name,
     industry: industry,
+    leadSource: document.getElementById('leadSource').value,
+    leadSourceDetail: document.getElementById('leadSourceDetail').value.trim(),
     contactName: document.getElementById('contactName').value.trim(),
     contactInfo: document.getElementById('contactInfo').value.trim(),
     stage: document.getElementById('stage').value,
@@ -4847,7 +5042,7 @@ document.querySelectorAll('.modal-overlay').forEach(o => {
 
 // ========== インポート/エクスポート ==========
 function exportCSV() {
-  const headers = ['会社名', '業種', '先方担当者', '連絡先', 'ステージ', '担当者', 'チーム', '課', '部', 'トライアル開始日', '経過日数', '本登録開始日', '請求金額', '支払い形態', '商談回数（累計）', 'サポート回数（累計）', '備考'];
+  const headers = ['会社名', '業種', '先方担当者', '連絡先', 'ステージ', '担当者', 'チーム', '課', '部', 'トライアル開始日', '経過日数', '本登録開始日', '請求金額', '支払い形態', '商談回数（累計）', 'サポート回数（累計）', '備考', '流入元', '流入元の詳細'];
   const rows = data.customers.map(c => {
     const meetings = countTotalMeetings(c.id);
     const support = countTotalSupportMeetings(c.id);
@@ -4859,7 +5054,8 @@ function exportCSV() {
       c.trialStartDate || '', days !== null ? days + '日' : '',
       c.registrationDate || '', c.billingAmount || '',
       c.billingType === 'monthly' ? '月払い' : c.billingType === 'yearly' ? '年払い' : '',
-      meetings, support, (c.memo || '').replace(/\n/g, ' ')
+      meetings, support, (c.memo || '').replace(/\n/g, ' '),
+      c.leadSource || '', c.leadSourceDetail || ''
     ];
   });
 
@@ -5122,6 +5318,8 @@ const CUSTOMER_HEADER_MAP = {
   '請求金額': 'billingAmount', '金額': 'billingAmount', 'billingamount': 'billingAmount',
   '支払い形態': 'billingType', 'billingtype': 'billingType', '課金区分': 'billingType',
   '備考': 'memo', 'memo': 'memo', 'メモ': 'memo', 'comment': 'memo',
+  '流入元': 'leadSource', '流入経路': 'leadSource', 'leadsource': 'leadSource',
+  '流入元の詳細': 'leadSourceDetail', 'leadsourcedetail': 'leadSourceDetail',
   // 組織フィールド
   '担当者': 'owner', 'owner': 'owner', '担当者名': 'owner', '営業担当': 'owner',
   'チーム': 'team', 'team': 'team', 'チーム名': 'team',
@@ -5171,6 +5369,8 @@ function rowsToCustomers(headers, rows) {
       team: get('team'),
       section: get('section'),
       department: get('department'),
+      leadSource: normalizeLeadSource(get('leadSource')),
+      leadSourceDetail: get('leadSourceDetail'),
     };
   }).filter(c => c.companyName);
 
@@ -5189,7 +5389,7 @@ function rowsToCustomers(headers, rows) {
         existing.stage = c.stage;
       }
       if (!c._stageBlank) existing._stageBlank = false;
-      ['contactName', 'contactInfo', 'trialStartDate', 'registrationDate', 'billingAmount', 'billingType', 'memo', 'team', 'section', 'department', 'industry'].forEach(f => {
+      ['contactName', 'contactInfo', 'trialStartDate', 'registrationDate', 'billingAmount', 'billingType', 'memo', 'team', 'section', 'department', 'industry', 'leadSource', 'leadSourceDetail'].forEach(f => {
         if (!existing[f] && c[f]) existing[f] = c[f];
       });
       // 完全な会社名（株式会社等を含む）を優先
@@ -5292,6 +5492,9 @@ function normalizeCustomer(c) {
     team: c.team || '',
     section: c.section || '',
     department: c.department || '',
+    // 流入元のない古いバックアップを取り込んでも、今の流入元を消さない
+    ...(c.leadSource !== undefined ? { leadSource: normalizeLeadSource(c.leadSource) } : {}),
+    ...(c.leadSourceDetail !== undefined ? { leadSourceDetail: c.leadSourceDetail } : {}),
     monthlySales: (c.monthlySales && typeof c.monthlySales === 'object') ? c.monthlySales : {},
     billingDay: c.billingDay || '',
     yearlyBillingTiming: c.yearlyBillingTiming || 'same',
@@ -5356,7 +5559,7 @@ function planTabularImport(s, mode) {
 
 // 登録済みの会社と、ファイルに書かれている値が違うか（ファイルの空欄は比べない）
 function hasDifferentValues(existing, c) {
-  const fields = ['industry', 'contactName', 'contactInfo', 'trialStartDate', 'registrationDate', 'billingAmount', 'billingType', 'memo', 'owner', 'team', 'section', 'department'];
+  const fields = ['industry', 'contactName', 'contactInfo', 'trialStartDate', 'registrationDate', 'billingAmount', 'billingType', 'memo', 'owner', 'team', 'section', 'department', 'leadSource', 'leadSourceDetail'];
   return fields.some(f => normText(c[f]) && normText(c[f]) !== normText(existing[f])) ||
     (!c._stageBlank && c.stage !== existing.stage);
 }
@@ -5611,7 +5814,7 @@ function closeImportModal() {
 const FISCAL_START_KEY = 'salesDashboardFiscalStart_v1';
 const SALES_MODE_KEY = 'salesDashboardSalesMode_v1';
 let fiscalStartMonth = parseInt(localStorage.getItem(FISCAL_START_KEY) || '4', 10); // 1-12
-let salesMode = localStorage.getItem(SALES_MODE_KEY) || 'monthly'; // monthly|customer|yearly
+let salesMode = localStorage.getItem(SALES_MODE_KEY) || 'monthly'; // monthly|customer|yearly|source
 
 // 期(会計年度)を計算: 4月始まりの場合、4月-12月は当年度、1-3月は前年度
 function getFiscalYear(date) {
@@ -5731,7 +5934,7 @@ function contractEndMonthKey(c) {
 function switchSalesMode(mode) {
   salesMode = mode;
   localStorage.setItem(SALES_MODE_KEY, mode);
-  ['monthly','customer','yearly'].forEach(m => {
+  ['monthly','customer','yearly','source'].forEach(m => {
     const el = document.getElementById('salesMode' + m.charAt(0).toUpperCase() + m.slice(1));
     if (el) el.classList.toggle('active', m === mode);
   });
@@ -5748,6 +5951,7 @@ function renderSalesSummary() {
   if (salesMode === 'monthly') renderSalesMonthly(fy, customers);
   else if (salesMode === 'customer') renderSalesCustomer(fy, customers);
   else if (salesMode === 'yearly') renderSalesYearly(customers);
+  else if (salesMode === 'source') renderSalesBySource(fy, customers);
 }
 
 // 内訳の区分: 実績=今月までの入力値 / 予定=先の月の入力値 / 予測=契約金額からの自動計算
@@ -5931,6 +6135,48 @@ function renderSalesCustomer(fy, customers) {
     </table></div>
   `;
   document.getElementById('salesContent').innerHTML = html;
+}
+
+function renderSalesBySource(fy, customers) {
+  const months = getFiscalMonths(fy);
+  const contracted = ['成約', '本登録開始', '契約終了'];
+  const groups = listLeadSources().map(source => {
+    const items = customers.filter(c => leadSourceLabel(c) === source)
+      .map(c => ({ ...c, fyTotal: months.reduce((sum, mi) => sum + customerMonthlyRevenue(c, mi), 0) }))
+      .sort((a, b) => b.fyTotal - a.fyTotal);
+    return { source, items, won: items.filter(c => contracted.includes(c.stage)).length, total: items.reduce((s, c) => s + c.fyTotal, 0) };
+  }).filter(g => g.items.length);
+  const total = groups.reduce((s, g) => s + g.total, 0);
+  const unset = groups.find(g => g.source === LEAD_SOURCE_UNSET);
+
+  const chart = (title, valueOf, textOf) => {
+    const sorted = [...groups].sort((a, b) => valueOf(b) - valueOf(a));
+    const max = Math.max(...sorted.map(valueOf), 1);
+    return `<h3 style="margin:20px 0 8px;font-size:1rem;color:#2c3e50">${title}</h3>
+      <div class="lead-chart">${sorted.map(g => `
+        <span>${escapeHtml(g.source)}</span>
+        <div class="lead-track"><div class="lead-fill ${g.source === LEAD_SOURCE_UNSET ? 'unset' : ''}" style="width:${valueOf(g) / max * 100}%"></div></div>
+        <span class="lead-num">${textOf(g)}</span>`).join('')}
+      </div>`;
+  };
+
+  document.getElementById('salesContent').innerHTML = `
+    <div class="sales-headline">
+      <div class="label">${fy}年度 流入元別の売上</div>
+      <div class="total">¥${total.toLocaleString()}</div>
+      <div class="sub">${customers.length}社${unset ? ` / 流入元が未確認 ${unset.items.length}社` : ''}</div>
+    </div>
+    ${unset ? '<button class="btn small secondary" onclick="openLeadSourceModal()">🧭 流入元をまとめて設定</button>' : ''}
+    ${chart('流入元別 売上', g => g.total, g => `¥${g.total.toLocaleString()}`)}
+    ${chart('流入元別 顧客数（うち契約）', g => g.items.length, g => `${g.items.length}社（${g.won}社）`)}
+    <h3 style="margin:20px 0 8px;font-size:1rem;color:#2c3e50">流入元ごとの会社</h3>
+    ${groups.map(g => `<details class="detail-group"><summary>${escapeHtml(g.source)}　${g.items.length}社　¥${g.total.toLocaleString()}</summary>
+      ${detailList(g.items.map(c => `<li>
+        <div class="main">${detailCustomerLink(c.id, c.companyName)}<div class="meta">${escapeHtml([c.stage, c.leadSourceDetail].filter(Boolean).join(' / '))}</div></div>
+        <div class="side">¥${c.fyTotal.toLocaleString()}</div>
+      </li>`), '')}</details>`).join('')}
+    <div style="margin-top:8px;font-size:0.78rem;color:#7f8c8d">売上は「顧客別」「月別累計」と同じ計算です（入力した月次売上を優先し、ないときは契約金額から計算）。契約＝成約・本登録開始・契約終了。</div>
+  `;
 }
 
 function renderSalesYearly(customers) {
